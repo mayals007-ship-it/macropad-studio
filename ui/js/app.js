@@ -1,6 +1,7 @@
 import { hasTauri, invoke } from "./api.js";
 import { isDirty, state, subscribe, update } from "./state.js";
 import { attachKeypad, renderKeypad } from "./components/keypad.js";
+import { attachLighting, renderLightingScreen } from "./components/lighting.js";
 import { showToast } from "./components/toasts.js";
 import { flushSave } from "./persistence.js";
 import { esc } from "./format.js";
@@ -50,6 +51,8 @@ function render() {
 
   if (state.screen === "keys") {
     renderKeys(screen);
+  } else if (state.screen === "lighting") {
+    renderLighting();
   } else {
     renderPlaceholder(screen);
   }
@@ -107,6 +110,11 @@ function renderLayerTabs() {
       `,
     )
     .join("");
+}
+
+function renderLighting() {
+  main.innerHTML = renderLightingScreen();
+  attachLighting(main);
 }
 
 function renderPlaceholder(screen) {

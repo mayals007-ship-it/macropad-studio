@@ -58,6 +58,22 @@ fn led_backlight_cyan_matches_reference() {
 }
 
 #[test]
+fn led_backlight_white_uses_mode_five() {
+    let p = encode_led(
+        1,
+        &LedConfig {
+            mode: "backlight".into(),
+            color: "white".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        prefix(&p[0], 13),
+        &[0x03, 0xfe, 0xb0, 1, 8, 0, 0, 0, 0, 0, 1, 0, 0x05]
+    );
+}
+
+#[test]
 fn sequence_with_delay_emits_delay_record() {
     let a = NativeAction::Sequence {
         chords: vec![Chord {
