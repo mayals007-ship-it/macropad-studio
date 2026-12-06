@@ -117,7 +117,6 @@ export function renderDeviceScreen() {
 
           <div class="device-actions">
             <button class="btn btn-ghost" type="button" data-action="test-led">Тест подсветки</button>
-            <button class="btn btn-ghost" type="button" data-action="check-keys">Проверить клавиши</button>
           </div>
         </section>
 
@@ -210,10 +209,6 @@ export function attachDevice(root) {
   root.querySelector('[data-action="detect"]')?.addEventListener("click", detect);
   root.querySelector('[data-action="read"]')?.addEventListener("click", read);
   root.querySelector('[data-action="test-led"]')?.addEventListener("click", testLed);
-
-  root.querySelector('[data-action="check-keys"]')?.addEventListener("click", () => {
-    showToast("Проверка клавиш появится в следующей версии", "info");
-  });
 
   root.querySelector('[data-action="copy-backup"]')?.addEventListener("click", async () => {
     try {

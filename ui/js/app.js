@@ -5,6 +5,7 @@ import { attachLighting, renderLightingScreen } from "./components/lighting.js";
 import { attachScripts, renderScriptsScreen } from "./components/scripts.js";
 import { attachSettings, renderSettingsScreen } from "./components/settings.js";
 import { attachDevice, renderDeviceScreen } from "./components/device.js";
+import { showConfirm } from "./components/modal.js";
 import { showToast } from "./components/toasts.js";
 import { flushSave } from "./persistence.js";
 import { esc } from "./format.js";
@@ -197,9 +198,29 @@ async function detect() {
 
 async function writeToDevice() {
   if (!state.draft || state.busy) return;
-  const ok = window.confirm(
-    "Записать конфигурацию в макропад?\n\nТекущие назначения будут перезаписаны. Отменить это действие нельзя.",
-  );
+
+  const controls = state.draft.layers.reduce((sum, layer) => sum + layer.controls.length, 0);
+  const scriptBindings = state.draft.layers
+    .flatMap((layer) => layer.controls)
+    .filter((control) => control.kind === "script").length;
+
+  const ok = await showConfirm({
+    title: "Записать конфигурацию?",
+    confirmText: "Записать",
+    danger: true,
+    body: `
+      <p>В макропад будет записано:</p>
+      <ul>
+        <li><strong>${controls}</strong> назначений на <strong>${state.draft.layers.length}</strong> слое</li>
+        <li>подсветка: <strong>${esc(state.draft.layers[0]?.led?.mode ?? "—")}</strong> / <strong>${esc(state.draft.layers[0]?.led?.color ?? "—")}</strong></li>
+        <li><strong>${scriptBindings}</strong> привязок к сценариям</li>
+      </ul>
+      <div class="modal-warning">
+        Текущая конфигурация макропада будет перезаписана. Перед записью приложение попробует
+        сохранить бэкап в папку backups. Если прошивка не отдаёт конфигурацию, бэкап не создастся.
+      </div>
+    `,
+  });
   if (!ok) return;
 
   update({ busy: true });
