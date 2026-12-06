@@ -1,48 +1,245 @@
+import { hasTauri, invoke } from "./api.js";
+import { isDirty, state, subscribe, update } from "./state.js";
+import { attachKeypad, renderKeypad } from "./components/keypad.js";
+import { showToast } from "./components/toasts.js";
+import { esc } from "./format.js";
+
 const screens = {
   keys: {
+    eyebrow: "Настройка",
     title: "Кнопки",
-    subtitle: "Настройте, что делает каждая клавиша и энкодер.",
-    hint: "6 кнопок · 1 энкодер · 1 слой",
+    subtitle: "Что делает каждая клавиша и энкодер.",
   },
   lighting: {
+    eyebrow: "Оформление",
     title: "Подсветка",
-    subtitle: "Режим и цвет подсветки, которые понимает прошивка.",
-    hint: "Цвет задаётся на всё устройство",
+    subtitle: "Режим и цвет, которые понимает прошивка.",
   },
   scripts: {
+    eyebrow: "Автоматизация",
     title: "Сценарии",
-    subtitle: "Цепочки действий, которые запускаются одной кнопкой.",
-    hint: "Сложные сценарии выполняет агент",
+    subtitle: "Цепочки действий, запускаемые одной кнопкой.",
   },
   device: {
+    eyebrow: "Железо",
     title: "Устройство",
-    subtitle: "Состояние макропада, чтение конфигурации и бэкап.",
-    hint: "USB 1189:8840",
+    subtitle: "Состояние, чтение конфигурации и бэкап.",
   },
   settings: {
+    eyebrow: "Приложение",
     title: "Настройки",
-    subtitle: "Автозапуск, трей и поведение приложения.",
-    hint: "Всё хранится локально",
+    subtitle: "Автозапуск, трей и поведение.",
   },
 };
 
-const navItems = [...document.querySelectorAll(".nav-item")];
-const titleEl = document.getElementById("screen-title");
-const subtitleEl = document.getElementById("screen-subtitle");
-const hintEl = document.getElementById("hint");
+const main = document.getElementById("main");
+const statusPill = document.getElementById("device-status");
+const statusText = document.getElementById("device-status-text");
+const writeButton = document.getElementById("btn-write");
+const detectButton = document.getElementById("btn-detect");
+const hint = document.getElementById("hint");
+const agentStatus = document.getElementById("agent-status");
 
-function selectScreen(name) {
-  const screen = screens[name] ?? screens.keys;
-  navItems.forEach((item) => {
-    item.classList.toggle("is-active", item.dataset.screen === name);
-  });
-  titleEl.textContent = screen.title;
-  subtitleEl.textContent = screen.subtitle;
-  hintEl.textContent = screen.hint;
+function render() {
+  const screen = screens[state.screen] ?? screens.keys;
+  if (!state.draft) {
+    renderLoading(screen);
+    return;
+  }
+
+  if (state.screen === "keys") {
+    renderKeys(screen);
+  } else {
+    renderPlaceholder(screen);
+  }
+  renderChrome();
 }
 
-navItems.forEach((item) => {
-  item.addEventListener("click", () => selectScreen(item.dataset.screen));
+function renderLoading(screen) {
+  main.innerHTML = `
+    <section class="screen-head">
+      <div>
+        <span class="eyebrow">${esc(screen.eyebrow)}</span>
+        <h1>${esc(screen.title)}</h1>
+        <p>${esc(screen.subtitle)}</p>
+      </div>
+    </section>
+    <section class="placeholder-card">
+      <div class="placeholder-icon">◇</div>
+      <div>
+        <div class="placeholder-title">Загружаю конфигурацию</div>
+        <div class="placeholder-text">Читаю настройки из локального профиля.</div>
+      </div>
+    </section>
+  `;
+}
+
+function renderKeys(screen) {
+  main.innerHTML = `
+    <section class="screen-head">
+      <div>
+        <span class="eyebrow">${esc(screen.eyebrow)}</span>
+        <h1>${esc(screen.title)}</h1>
+        <p>${esc(screen.subtitle)}</p>
+      </div>
+      <div class="layer-tabs">${renderLayerTabs()}</div>
+    </section>
+    ${renderKeypad()}
+  `;
+  attachKeypad(main);
+  main.querySelectorAll("[data-layer]").forEach((element) => {
+    element.addEventListener("click", () => update({ layer: Number(element.dataset.layer) }));
+  });
+}
+
+function renderLayerTabs() {
+  const layers = state.draft?.layers ?? [];
+  if (layers.length <= 1) {
+    return `<span class="layer-chip is-active">Слой 1</span>`;
+  }
+  return layers
+    .map(
+      (layer, index) => `
+        <button class="layer-chip${index === state.layer ? " is-active" : ""}" type="button" data-layer="${index}">
+          ${esc(layer.name)}
+        </button>
+      `,
+    )
+    .join("");
+}
+
+function renderPlaceholder(screen) {
+  main.innerHTML = `
+    <section class="screen-head">
+      <div>
+        <span class="eyebrow">${esc(screen.eyebrow)}</span>
+        <h1>${esc(screen.title)}</h1>
+        <p>${esc(screen.subtitle)}</p>
+      </div>
+    </section>
+    <section class="placeholder-card">
+      <div class="placeholder-icon">◇</div>
+      <div>
+        <div class="placeholder-title">${esc(screen.title)}</div>
+        <div class="placeholder-text">Этот раздел появится в следующем шаге сборки.</div>
+      </div>
+    </section>
+  `;
+}
+
+function renderChrome() {
+  const connected = Boolean(state.device?.connected);
+  statusPill.classList.toggle("is-online", connected);
+  statusPill.classList.toggle("is-offline", !connected && state.device != null);
+  statusText.textContent = connected ? "Подключён" : "Не найден";
+  statusPill.title = state.device?.error ?? (connected ? "Макропад подключён" : "Макропад не найден");
+
+  writeButton.disabled = !state.draft || state.busy;
+  writeButton.textContent = state.busy ? "Записываю…" : "Записать";
+
+  const errors = state.validation?.length ?? 0;
+  if (errors > 0) {
+    hint.textContent = `Ошибок в конфигурации: ${errors}`;
+  } else if (isDirty()) {
+    hint.textContent = "Есть неприменённые изменения";
+  } else {
+    hint.textContent = "Ctrl+Enter — записать";
+  }
+
+  agentStatus.textContent = "Агент остановлен";
+}
+
+async function detect() {
+  try {
+    const device = await invoke("detect_device");
+    update({ device });
+    showToast(
+      device.connected ? "Макропад найден" : "Макропад не найден",
+      device.connected ? "success" : "error",
+    );
+  } catch (error) {
+    showToast(String(error), "error");
+  }
+}
+
+async function writeToDevice() {
+  if (!state.draft || state.busy) return;
+  const ok = window.confirm(
+    "Записать конфигурацию в макропад?\n\nТекущие назначения будут перезаписаны. Отменить это действие нельзя.",
+  );
+  if (!ok) return;
+
+  update({ busy: true });
+  try {
+    const report = await invoke("write_device");
+    update({
+      applied: JSON.parse(JSON.stringify(state.draft)),
+      busy: false,
+    });
+    showToast(`Записано: ${report.bindings} привязок`, "success");
+  } catch (error) {
+    update({ busy: false });
+    showToast(String(error), "error", 8000);
+  }
+}
+
+function renderFatal(message) {
+  main.innerHTML = `
+    <section class="screen-head">
+      <div>
+        <span class="eyebrow">Ошибка</span>
+        <h1>Не удалось запустить</h1>
+        <p>${esc(message)}</p>
+      </div>
+    </section>
+    <section class="placeholder-card">
+      <div class="placeholder-icon">!</div>
+      <div>
+        <div class="placeholder-title">Проверьте установку</div>
+        <div class="placeholder-text">${esc(message)}</div>
+      </div>
+    </section>
+  `;
+}
+
+async function init() {
+  if (!hasTauri()) {
+    renderFatal("Tauri API недоступен. Запустите приложение через cargo run.");
+    return;
+  }
+
+  try {
+    const snapshot = await invoke("get_state");
+    update({
+      draft: snapshot.draft,
+      applied: snapshot.applied,
+      device: snapshot.device,
+      validation: snapshot.validation ?? [],
+      selectedId:
+        snapshot.draft?.layers?.[0]?.controls?.[0]?.id ?? "btn-1",
+    });
+  } catch (error) {
+    renderFatal(String(error));
+  }
+}
+
+document.querySelectorAll(".nav-item").forEach((item) => {
+  item.addEventListener("click", () => {
+    document.querySelectorAll(".nav-item").forEach((nav) => nav.classList.remove("is-active"));
+    item.classList.add("is-active");
+    update({ screen: item.dataset.screen });
+  });
 });
 
-selectScreen("keys");
+detectButton.addEventListener("click", detect);
+writeButton.addEventListener("click", writeToDevice);
+window.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && event.key === "Enter") {
+    event.preventDefault();
+    writeToDevice();
+  }
+});
+
+subscribe(render);
+render();
+init();
