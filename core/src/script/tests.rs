@@ -66,3 +66,23 @@ fn open_url_requires_scheme() {
     );
     assert!(validate_script(&s).is_err());
 }
+
+#[test]
+fn concurrency_policy_decides_start_restart_or_ignore() {
+    assert_eq!(
+        concurrency_decision(Concurrency::Restart, false),
+        StartDecision::Start
+    );
+    assert_eq!(
+        concurrency_decision(Concurrency::Restart, true),
+        StartDecision::Restart
+    );
+    assert_eq!(
+        concurrency_decision(Concurrency::Ignore, true),
+        StartDecision::Ignore
+    );
+    assert_eq!(
+        concurrency_decision(Concurrency::Inherit, true),
+        StartDecision::Restart
+    );
+}

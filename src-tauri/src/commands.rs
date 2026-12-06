@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use macropad_core::config::{validate, AppPaths, Config, LedConfig};
-use macropad_core::device::{read_snapshot, write_config, DeviceSnapshot};
-use macropad_core::protocol::{encode_led, key_id};
+use macropad_core::config::{validate, AppPaths, Config, LedConfig, ValidationError};
+use macropad_core::device::{read_snapshot, verify_snapshot, write_config, DeviceSnapshot};
+use macropad_core::protocol::encode_led;
 use macropad_core::script::{Runner, StdSleeper};
 use macropad_core::trigger::allocate_triggers;
 use macropad_core::usb::{write_all_checked, HidDevice};
@@ -29,14 +29,22 @@ pub fn get_state(state: State<'_, AppState>) -> AppStateDto {
         validation,
         readback: state.readback.lock().clone(),
         backup_path: state.backup_path.lock().clone(),
+        warnings: state.warnings.lock().clone(),
     }
 }
 
 #[tauri::command]
-pub fn save_draft(config: Config, state: State<'_, AppState>) -> Result<(), String> {
-    state.store.save_draft(&config).map_err(|error| error.to_string())?;
+pub fn save_draft(
+    config: Config,
+    state: State<'_, AppState>,
+) -> Result<Vec<ValidationError>, String> {
+    let errors = validate(&config).err().unwrap_or_default();
+    state
+        .store
+        .save_draft(&config)
+        .map_err(|error| error.to_string())?;
     state.loaded.lock().draft = config;
-    Ok(())
+    Ok(errors)
 }
 
 #[tauri::command]
@@ -48,12 +56,28 @@ pub fn detect_device(state: State<'_, AppState>) -> DeviceStatusDto {
 
 #[tauri::command]
 pub fn read_device(state: State<'_, AppState>) -> Result<Option<SnapshotDto>, String> {
-    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
-    let snapshot = read_snapshot(&mut device, 6, 1).map_err(|error| error.to_string())?;
+    let mut device = match HidDevice::open() {
+        Ok(device) => device,
+        Err(error) => {
+            mark_device_error(&state, error.to_string());
+            return Err(error.to_string());
+        }
+    };
+
+    let snapshot = match read_snapshot(&mut device, 6, 1) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            mark_device_error(&state, error.to_string());
+            return Err(error.to_string());
+        }
+    };
 
     let dto = snapshot.map(SnapshotDto::from);
-    if dto.is_some() {
-        state.device.lock().can_read = true;
+    {
+        let mut status = state.device.lock();
+        status.connected = true;
+        status.error = None;
+        status.can_read = dto.is_some();
     }
     *state.readback.lock() = dto.clone();
 
@@ -76,14 +100,37 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
         return Err(format!("Исправьте ошибки конфигурации: {message}"));
     }
 
-    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
+    let mut device = match HidDevice::open() {
+        Ok(device) => device,
+        Err(error) => {
+            mark_device_error(&state, error.to_string());
+            return Err(error.to_string());
+        }
+    };
 
     let before = read_snapshot(&mut device, 6, 1).ok().flatten();
-    let backup_path = before
-        .as_ref()
-        .and_then(|snapshot| save_backup(state.store.paths(), snapshot).ok());
+    let mut warnings = Vec::new();
+    let backup_path = match before.as_ref() {
+        Some(snapshot) => match save_backup(state.store.paths(), snapshot) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                warnings.push(format!("Бэкап не создан: {error}"));
+                None
+            }
+        },
+        None => {
+            warnings.push("Бэкап не создан: прошивка не отдала конфигурацию".into());
+            None
+        }
+    };
 
-    let stats = write_config(&mut device, &draft).map_err(|error| error.to_string())?;
+    let stats = match write_config(&mut device, &draft) {
+        Ok(stats) => stats,
+        Err(error) => {
+            mark_device_error(&state, error.to_string());
+            return Err(error.to_string());
+        }
+    };
 
     let after = read_snapshot(&mut device, 6, 1).ok().flatten();
     let verified = after
@@ -103,17 +150,21 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
         loaded.applied = draft.clone();
     }
     state.device.lock().connected = true;
+    state.device.lock().error = None;
+    state.device.lock().can_read = readback.is_some();
     if let Some(snapshot) = readback.clone() {
         *state.readback.lock() = Some(snapshot);
     }
     *state.backup_path.lock() = backup_path.clone();
 
-    let warnings = state
+    let agent_warnings = state
         .agent
         .lock()
         .as_mut()
         .map(|agent| agent.reload(&draft))
         .unwrap_or_default();
+    warnings.extend(agent_warnings);
+    state.warnings.lock().extend(warnings.iter().cloned());
 
     Ok(WriteReportDto {
         bindings: stats.bindings,
@@ -122,6 +173,7 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
         backup_path,
         warnings,
         readback,
+        draft: draft.clone(),
     })
 }
 
@@ -142,29 +194,30 @@ fn save_backup(paths: &AppPaths, snapshot: &DeviceSnapshot) -> Result<String, St
     Ok(path.display().to_string())
 }
 
-fn verify_snapshot(config: &Config, snapshot: &DeviceSnapshot) -> bool {
-    for (layer_index, layer) in config.layers.iter().enumerate() {
-        let Some(read_layer) = snapshot.layers.get(layer_index) else {
-            return false;
-        };
-        for control in &layer.controls {
-            let Ok(slot) = key_id(&control.id) else {
-                return false;
-            };
-            if !read_layer.records.iter().any(|record| record.slot == slot) {
-                return false;
-            }
-        }
-    }
-    true
+fn mark_device_error(state: &State<'_, AppState>, message: String) {
+    let mut device = state.device.lock();
+    device.connected = false;
+    device.can_read = false;
+    device.error = Some(message);
 }
 
 #[tauri::command]
 pub fn backup_device(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
-    let snapshot = read_snapshot(&mut device, 6, 1)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "прошивка не отдаёт конфигурацию".to_string())?;
+    let mut device = match HidDevice::open() {
+        Ok(device) => device,
+        Err(error) => {
+            mark_device_error(&state, error.to_string());
+            return Err(error.to_string());
+        }
+    };
+    let snapshot = match read_snapshot(&mut device, 6, 1) {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return Err("прошивка не отдаёт конфигурацию".to_string()),
+        Err(error) => {
+            mark_device_error(&state, error.to_string());
+            return Err(error.to_string());
+        }
+    };
 
     let path = save_backup(state.store.paths(), &snapshot)?;
     *state.backup_path.lock() = Some(path.clone());
@@ -181,7 +234,7 @@ pub fn test_led(mode: String, color: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn test_script(
+pub async fn test_script(
     id: String,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -198,20 +251,19 @@ pub fn test_script(
             .ok_or_else(|| "Сценарий не найден".to_string())?
     };
 
-    let script_id = script.id.clone();
-    let runner = Runner::new(
-        Box::new(TauriExecutor::new(app)),
-        Box::new(StdSleeper),
-        Arc::new(AtomicBool::new(false)),
-    );
-
-    std::thread::spawn(move || {
-        if let Err(error) = runner.run(&script) {
-            eprintln!("script {script_id} failed: {error}");
-        }
-    });
-
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let runner = Runner::new(
+            Box::new(TauriExecutor::new(app)),
+            Box::new(StdSleeper),
+            Arc::new(AtomicBool::new(false)),
+        );
+        runner
+            .run(&script)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

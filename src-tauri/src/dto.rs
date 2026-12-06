@@ -42,6 +42,7 @@ pub struct AppStateDto {
     pub validation: Vec<ValidationError>,
     pub readback: Option<SnapshotDto>,
     pub backup_path: Option<String>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +54,7 @@ pub struct WriteReportDto {
     pub backup_path: Option<String>,
     pub warnings: Vec<String>,
     pub readback: Option<SnapshotDto>,
+    pub draft: Config,
 }
 
 #[derive(Debug, Clone, Serialize)]

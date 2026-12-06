@@ -15,7 +15,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
     if enabled {
         let exe = std::env::current_exe()
             .map_err(|error| format!("не удалось найти exe приложения: {error}"))?;
-        let value = format!("\"{}\"", exe.display());
+        let value = format!("\"{}\" --autostart", exe.display());
         key.set_value(VALUE_NAME, &value)
             .map_err(|error| format!("не удалось включить автозапуск: {error}"))?;
     } else {

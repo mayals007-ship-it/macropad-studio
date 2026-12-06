@@ -1,7 +1,7 @@
 use crate::config::{
     default_config, Binding, Concurrency, Config, Script,
 };
-use crate::protocol::Packet;
+use crate::protocol::{encode_binding, key_id, DeviceLayout, Packet, ReadKind, ReadRecord};
 use crate::usb::{DeviceWriter, UsbError};
 
 use super::*;
@@ -78,4 +78,43 @@ fn write_error_is_propagated_once() {
 
     let err = write_config(&mut Failing, &default_config()).unwrap_err();
     assert!(matches!(err, UsbError::Disconnected));
+}
+
+fn snapshot_for(config: &Config) -> DeviceSnapshot {
+    let mut records = Vec::new();
+    for (layer_index, layer) in config.layers.iter().enumerate() {
+        for control in &layer.controls {
+            let Binding::Native { action } = &control.binding else {
+                continue;
+            };
+            let slot = key_id(&control.id).unwrap();
+            let packets = encode_binding(slot, (layer_index + 1) as u8, action).unwrap();
+            let mut raw = [0u8; 64];
+            raw.copy_from_slice(&packets[0]);
+            raw[1] = 0xfa;
+            records.push(ReadRecord {
+                slot,
+                layer: (layer_index + 1) as u8,
+                kind: ReadKind::Unknown(1),
+                raw: raw.to_vec(),
+            });
+        }
+    }
+    DeviceSnapshot {
+        layout: DeviceLayout { keys: 6, knobs: 1 },
+        layers: vec![ReadLayer {
+            index: 1,
+            records,
+        }],
+    }
+}
+
+#[test]
+fn verification_compares_written_content_not_just_slots() {
+    let config = default_config();
+    let mut snapshot = snapshot_for(&config);
+    assert!(verify_snapshot(&config, &snapshot));
+
+    snapshot.layers[0].records[0].raw[12] ^= 0xff;
+    assert!(!verify_snapshot(&config, &snapshot));
 }

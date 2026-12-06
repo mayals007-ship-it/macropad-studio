@@ -19,15 +19,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_window(app),
             "pause" => {
                 let state = app.state::<AppState>();
-                let current = pause_for_event.is_checked().unwrap_or(false);
-                let next = !current;
-                {
-                    let guard = state.agent.lock();
-                    if let Some(agent) = guard.as_ref() {
-                        agent.set_paused(next);
-                    }
+                let desired = pause_for_event.is_checked().unwrap_or(false);
+                let guard = state.agent.lock();
+                if let Some(agent) = guard.as_ref() {
+                    agent.set_paused(desired);
                 }
-                let _ = pause_for_event.set_checked(next);
             }
             "stop" => {
                 let state = app.state::<AppState>();

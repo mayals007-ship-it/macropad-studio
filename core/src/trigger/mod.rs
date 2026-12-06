@@ -80,6 +80,13 @@ pub fn allocate_triggers(config: &mut Config) -> Result<(), TriggerError> {
 }
 
 pub fn trigger_bindings(config: &Config) -> Vec<(String, String)> {
+    trigger_bindings_with_control(config)
+        .into_iter()
+        .map(|(trigger, script_id, _)| (trigger, script_id))
+        .collect()
+}
+
+pub fn trigger_bindings_with_control(config: &Config) -> Vec<(String, String, String)> {
     let mut bindings = Vec::new();
     for layer in &config.layers {
         for control in &layer.controls {
@@ -88,11 +95,20 @@ pub fn trigger_bindings(config: &Config) -> Vec<(String, String)> {
                 trigger: Some(trigger),
             } = &control.binding
             {
-                bindings.push((trigger.clone(), script_id.clone()));
+                bindings.push((
+                    trigger.clone(),
+                    script_id.clone(),
+                    control.id.clone(),
+                ));
             }
         }
     }
     bindings
+}
+
+pub fn should_throttle(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.map(|last| now.duration_since(last) < std::time::Duration::from_millis(80))
+        .unwrap_or(false)
 }
 
 pub fn matches_trigger(pressed: Pressed, trigger: &str) -> bool {

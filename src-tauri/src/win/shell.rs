@@ -26,19 +26,29 @@ pub fn command_for(shell: Shell, command: &str) -> (String, Vec<String>) {
     }
 }
 
+pub fn normalize_path(path: &str) -> String {
+    let trimmed = path.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        trimmed[1..trimmed.len() - 1].to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 pub fn open_path(path: &str, args: &[String]) -> Result<(), String> {
-    if path.trim().is_empty() {
+    let path = normalize_path(path);
+    if path.is_empty() {
         return Err("путь к программе пустой".into());
     }
 
-    match Command::new(path)
+    match Command::new(&path)
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
     {
         Ok(_) => Ok(()),
         Err(error) => {
-            let fallback = open_url(path);
+            let fallback = open_url(&path);
             if fallback.is_ok() {
                 Ok(())
             } else {

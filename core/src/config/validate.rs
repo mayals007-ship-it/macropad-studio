@@ -2,6 +2,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 use super::model::*;
+use crate::protocol::{media_usage, modifier_bits, parse_key};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,29 +30,6 @@ const CONTROL_IDS: [&str; 9] = [
     "knob-ccw",
     "knob-press",
     "knob-cw",
-];
-
-const MODIFIERS: [&str; 12] = [
-    "ctrl", "shift", "alt", "win", "rctrl", "rshift", "ralt", "rwin", "opt", "cmd", "ropt", "rcmd",
-];
-
-const MEDIA: [&str; 16] = [
-    "play",
-    "mute",
-    "volumeup",
-    "volumedown",
-    "next",
-    "prev",
-    "previous",
-    "stop",
-    "brightnessup",
-    "brightnessdown",
-    "calculator",
-    "screenlock",
-    "favorites",
-    "webpagehome",
-    "webpageback",
-    "webpageforward",
 ];
 
 const LED_MODES: [&str; 6] = ["off", "backlight", "shock", "shock2", "press", "white"];
@@ -111,6 +89,8 @@ pub fn validate(config: &Config) -> Result<(), Vec<ValidationError>> {
             );
         }
 
+        let mut control_ids = HashSet::new();
+
         for (control_idx, control) in layer.controls.iter().enumerate() {
             let cpath = format!("{base}.controls[{control_idx}]");
             if control.id.trim().is_empty() {
@@ -121,6 +101,12 @@ pub fn validate(config: &Config) -> Result<(), Vec<ValidationError>> {
                     &mut errors,
                     format!("{cpath}.id"),
                     format!("неизвестный контрол {}", control.id),
+                );
+            } else if !control_ids.insert(control.id.as_str()) {
+                push(
+                    &mut errors,
+                    format!("{cpath}.id"),
+                    format!("контрол {} указан несколько раз", control.id),
                 );
             }
             if control.label.chars().count() > 40 {
@@ -157,6 +143,16 @@ pub fn validate(config: &Config) -> Result<(), Vec<ValidationError>> {
                         }
                     }
                 }
+            }
+        }
+
+        for expected in CONTROL_IDS {
+            if !control_ids.contains(expected) {
+                push(
+                    &mut errors,
+                    format!("{base}.controls"),
+                    format!("не хватает контрола {expected}"),
+                );
             }
         }
 
@@ -244,6 +240,8 @@ pub fn validate_script(script: &Script) -> Result<(), Vec<ValidationError>> {
             Step::Hotkey { key, modifiers, .. } => {
                 if key.trim().is_empty() {
                     push(&mut errors, format!("{path}.key"), "клавиша не указана");
+                } else if let Err(error) = parse_key(key) {
+                    push(&mut errors, format!("{path}.key"), error.to_string());
                 }
                 validate_modifiers(&mut errors, &format!("{path}.modifiers"), modifiers);
             }
@@ -270,9 +268,18 @@ pub fn validate_script(script: &Script) -> Result<(), Vec<ValidationError>> {
                     );
                 }
             }
-            Step::MouseMove { .. } | Step::MouseScroll { .. } => {}
+            Step::MouseMove { .. } => {}
+            Step::MouseScroll { delta, .. } => {
+                if delta.unsigned_abs() > 1000 {
+                    push(
+                        &mut errors,
+                        format!("{path}.delta"),
+                        "прокрутка не больше 1000 шагов",
+                    );
+                }
+            }
             Step::Media { key, .. } => {
-                if !MEDIA.contains(&key.as_str()) {
+                if media_usage(key).is_none() {
                     push(
                         &mut errors,
                         format!("{path}.key"),
@@ -301,6 +308,8 @@ fn validate_action(errors: &mut Vec<ValidationError>, base: &str, action: &Nativ
         NativeAction::Key { key, modifiers } => {
             if key.trim().is_empty() {
                 push(errors, format!("{base}.action.key"), "клавиша не указана");
+            } else if let Err(error) = parse_key(key) {
+                push(errors, format!("{base}.action.key"), error.to_string());
             }
             validate_modifiers(errors, &format!("{base}.action.modifiers"), modifiers);
         }
@@ -333,6 +342,12 @@ fn validate_action(errors: &mut Vec<ValidationError>, base: &str, action: &Nativ
                         format!("{base}.action.chords[{idx}].key"),
                         "клавиша не указана",
                     );
+                } else if let Err(error) = parse_key(&chord.key) {
+                    push(
+                        errors,
+                        format!("{base}.action.chords[{idx}].key"),
+                        error.to_string(),
+                    );
                 }
                 validate_modifiers(
                     errors,
@@ -342,7 +357,7 @@ fn validate_action(errors: &mut Vec<ValidationError>, base: &str, action: &Nativ
             }
         }
         NativeAction::Media { key } => {
-            if !MEDIA.contains(&key.as_str()) {
+            if media_usage(key).is_none() {
                 push(
                     errors,
                     format!("{base}.action.key"),
@@ -367,14 +382,8 @@ fn validate_action(errors: &mut Vec<ValidationError>, base: &str, action: &Nativ
 }
 
 fn validate_modifiers(errors: &mut Vec<ValidationError>, path: &str, modifiers: &[String]) {
-    for modifier in modifiers {
-        if !MODIFIERS.contains(&modifier.to_ascii_lowercase().as_str()) {
-            push(
-                errors,
-                path,
-                format!("неизвестный модификатор {modifier}"),
-            );
-        }
+    if let Err(error) = modifier_bits(modifiers) {
+        push(errors, path, error.to_string());
     }
 }
 

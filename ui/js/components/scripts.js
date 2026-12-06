@@ -1,8 +1,9 @@
 import { invoke } from "../api.js";
 import { comboLabel, esc } from "../format.js";
 import { captureNextKey } from "../keymap.js";
-import { scheduleSave } from "../persistence.js";
+import { flushSave, scheduleSave } from "../persistence.js";
 import { currentScript, state, update } from "../state.js";
+import { showConfirm } from "./modal.js";
 import { showToast } from "./toasts.js";
 
 const STEP_TYPES = [
@@ -253,7 +254,7 @@ function renderStepFields(step, script, index) {
       fields = `
         <label class="field">
           <span class="field-label">Прокрутка</span>
-          <input class="text-input input-number" type="number" step="1"
+          <input class="text-input input-number" type="number" min="-1000" max="1000" step="1"
                  value="${Number(step.delta ?? 0)}" data-step-index="${index}" data-step-field="delta">
         </label>
       `;
@@ -481,9 +482,26 @@ function setScript(mutator) {
   scheduleSave();
 }
 
-function addStep(type) {
+async function addStep(type) {
   const script = currentScript();
   if (!script) return;
+
+  if (type === "run_command") {
+    const confirmed = await showConfirm({
+      title: "Добавить выполнение команды?",
+      confirmText: "Добавить",
+      danger: true,
+      body: `
+        <p>Команда выполняется от твоего имени, с правами приложения.</p>
+        <div class="modal-warning">
+          Не добавляй команды, источник которых тебе неизвестен. Полный текст команды будет
+          показан перед запуском сценария.
+        </div>
+      `,
+    });
+    if (!confirmed) return;
+  }
+
   script.steps.push(defaultStep(type));
   update({ draft: state.draft });
   scheduleSave();
@@ -614,11 +632,30 @@ export function attachScripts(root) {
   root.querySelector('[data-action="test-script"]')?.addEventListener("click", async () => {
     const script = currentScript();
     if (!script) return;
+
+    const commands = script.steps
+      .filter((step) => step.type === "run_command" && step.command?.trim())
+      .map((step) => step.command);
+
+    if (commands.length) {
+      const confirmed = await showConfirm({
+        title: "Выполнить сценарий с командами?",
+        confirmText: "Выполнить",
+        danger: true,
+        body: `
+          <p>Будут выполнены команды от имени приложения:</p>
+          <div class="modal-warning"><pre>${esc(commands.join("\n"))}</pre></div>
+        `,
+      });
+      if (!confirmed) return;
+    }
+
     try {
+      await flushSave();
       await invoke("test_script", { id: script.id });
-      showToast("Сценарий выполняется", "success");
+      showToast("Сценарий выполнен", "success");
     } catch (error) {
-      showToast(String(error), "error", 8000);
+      showToast(String(error), "error", 10000);
     }
   });
 

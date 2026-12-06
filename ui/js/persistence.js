@@ -19,7 +19,9 @@ export async function flushSave() {
     timer = null;
   }
   try {
-    await invoke("save_draft", { config: state.draft });
+    const errors = await invoke("save_draft", { config: state.draft });
+    state.validation = errors ?? [];
+    window.dispatchEvent(new CustomEvent("validation-changed"));
   } catch (error) {
     showToast(`Не удалось сохранить черновик: ${error}`, "error", 8000);
     throw error;

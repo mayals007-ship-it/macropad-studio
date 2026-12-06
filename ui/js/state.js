@@ -10,6 +10,7 @@ export const state = {
   busy: false,
   readback: null,
   backupPath: null,
+  warnings: [],
 };
 
 const subscribers = new Set();

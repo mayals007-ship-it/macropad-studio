@@ -85,6 +85,35 @@ fn trigger_bindings_returns_script_pairs() {
 }
 
 #[test]
+fn trigger_bindings_include_control_id() {
+    let mut config = default_config();
+    config.layers[0].controls[0].binding = Binding::Script {
+        script_id: "a".into(),
+        trigger: Some("rctrl-ralt-f13".into()),
+    };
+    let bindings = trigger_bindings_with_control(&config);
+    assert_eq!(
+        bindings,
+        vec![(
+            "rctrl-ralt-f13".to_string(),
+            "a".to_string(),
+            "btn-1".to_string()
+        )]
+    );
+}
+
+#[test]
+fn rotation_throttle_is_eighty_milliseconds() {
+    let now = std::time::Instant::now();
+    assert!(!should_throttle(None, now));
+    assert!(should_throttle(Some(now), now));
+    assert!(!should_throttle(
+        Some(now - std::time::Duration::from_millis(100)),
+        now
+    ));
+}
+
+#[test]
 fn trigger_matcher_accepts_right_modifiers() {
     assert!(matches_trigger(
         Pressed {

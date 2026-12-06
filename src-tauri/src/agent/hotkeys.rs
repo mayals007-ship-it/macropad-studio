@@ -1,24 +1,45 @@
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use parking_lot::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
 };
 
-use macropad_core::config::Config;
-use macropad_core::script::{Runner, StdSleeper};
-use macropad_core::trigger::trigger_bindings;
+use macropad_core::config::{Concurrency, Config};
+use macropad_core::script::{concurrency_decision, Runner, StartDecision, StdSleeper};
+use macropad_core::trigger::{should_throttle, trigger_bindings_with_control};
 
 use crate::executor::TauriExecutor;
 use crate::state::AppState;
+
+#[derive(Clone)]
+struct TriggerTarget {
+    script_id: String,
+    is_rotation: bool,
+}
+
+#[derive(Clone)]
+struct Runtime {
+    running: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    last_fire: Arc<Mutex<HashMap<u32, Instant>>>,
+}
+
+impl Runtime {
+    fn new() -> Self {
+        Self {
+            running: Arc::new(Mutex::new(HashMap::new())),
+            last_fire: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
 
 enum AgentCommand {
     Reload {
@@ -32,17 +53,17 @@ enum AgentCommand {
 pub struct HotkeyAgent {
     tx: Sender<AgentCommand>,
     paused: Arc<AtomicBool>,
-    cancel: Arc<AtomicBool>,
+    runtime: Runtime,
 }
 
 impl HotkeyAgent {
     pub fn start(app: AppHandle) -> Result<Self, String> {
-        let map: Arc<Mutex<HashMap<u32, String>>> = Arc::new(Mutex::new(HashMap::new()));
+        let map: Arc<Mutex<HashMap<u32, TriggerTarget>>> = Arc::new(Mutex::new(HashMap::new()));
         let listener_map = map.clone();
         let paused = Arc::new(AtomicBool::new(false));
         let listener_paused = paused.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let listener_cancel = cancel.clone();
+        let runtime = Runtime::new();
+        let listener_runtime = runtime.clone();
 
         std::thread::spawn(move || {
             let receiver = GlobalHotKeyEvent::receiver();
@@ -50,18 +71,30 @@ impl HotkeyAgent {
                 if !matches!(event.state, HotKeyState::Pressed) {
                     continue;
                 }
-                if listener_paused.load(std::sync::atomic::Ordering::SeqCst) {
+                if listener_paused.load(Ordering::SeqCst) {
                     continue;
                 }
-                let script_id = listener_map.lock().get(&event.id).cloned();
-                if let Some(script_id) = script_id {
-                    run_script(&app, &script_id, listener_cancel.clone());
+
+                let Some(target) = listener_map.lock().get(&event.id).cloned() else {
+                    continue;
+                };
+
+                if target.is_rotation {
+                    let mut last_fire = listener_runtime.last_fire.lock();
+                    let now = Instant::now();
+                    if should_throttle(last_fire.get(&event.id).copied(), now) {
+                        continue;
+                    }
+                    last_fire.insert(event.id, now);
                 }
+
+                run_script(&app, &target.script_id, &listener_runtime);
             }
         });
 
         let (tx, rx) = mpsc::channel::<AgentCommand>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        let manager_map = map.clone();
 
         std::thread::spawn(move || {
             let manager = match GlobalHotKeyManager::new() {
@@ -105,16 +138,26 @@ impl HotkeyAgent {
                         for hotkey in hotkeys.drain(..) {
                             let _ = manager.unregister(hotkey);
                         }
-                        map.lock().clear();
+                        manager_map.lock().clear();
 
                         let mut warnings = Vec::new();
-                        for (trigger, script_id) in trigger_bindings(&config) {
+                        for (trigger, script_id, control_id) in
+                            trigger_bindings_with_control(&config)
+                        {
                             match parse_hotkey(&trigger) {
                                 Ok((modifiers, code)) => {
                                     let hotkey = HotKey::new(Some(modifiers), code);
                                     match manager.register(hotkey) {
                                         Ok(()) => {
-                                            map.lock().insert(hotkey.id(), script_id);
+                                            let is_rotation = control_id.starts_with("knob-ccw")
+                                                || control_id.starts_with("knob-cw");
+                                            manager_map.lock().insert(
+                                                hotkey.id(),
+                                                TriggerTarget {
+                                                    script_id,
+                                                    is_rotation,
+                                                },
+                                            );
                                             hotkeys.push(hotkey);
                                         }
                                         Err(error) => warnings.push(format!(
@@ -131,7 +174,7 @@ impl HotkeyAgent {
                         for hotkey in hotkeys.drain(..) {
                             let _ = manager.unregister(hotkey);
                         }
-                        map.lock().clear();
+                        manager_map.lock().clear();
                         break;
                     }
                 }
@@ -139,20 +182,24 @@ impl HotkeyAgent {
         });
 
         match ready_rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(Ok(())) => Ok(Self { tx, paused, cancel }),
+            Ok(Ok(())) => Ok(Self {
+                tx,
+                paused,
+                runtime,
+            }),
             Ok(Err(error)) => Err(error),
             Err(error) => Err(format!("агент не запустился: {error}")),
         }
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.paused
-            .store(paused, std::sync::atomic::Ordering::SeqCst);
+        self.paused.store(paused, Ordering::SeqCst);
     }
 
     pub fn stop_all(&self) {
-        self.cancel
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        for token in self.runtime.running.lock().values() {
+            token.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn reload(&self, config: &Config) -> Vec<String> {
@@ -214,32 +261,67 @@ fn parse_hotkey(trigger: &str) -> Result<(Modifiers, Code), String> {
     Ok((modifiers, code))
 }
 
-fn run_script(app: &AppHandle, script_id: &str, cancel: Arc<AtomicBool>) {
-    let state = app.state::<AppState>();
-    let script = state
-        .loaded
-        .lock()
-        .applied
-        .scripts
-        .iter()
-        .find(|script| script.id == script_id)
-        .cloned();
-
-    let Some(script) = script else {
-        eprintln!("agent: script {script_id} not found");
-        return;
+fn run_script(app: &AppHandle, script_id: &str, runtime: &Runtime) {
+    let (script, policy) = {
+        let state = app.state::<AppState>();
+        let loaded = state.loaded.lock();
+        let Some(script) = loaded
+            .applied
+            .scripts
+            .iter()
+            .find(|script| script.id == script_id)
+            .cloned()
+        else {
+            let _ = app.emit("script-error", format!("Сценарий {script_id} не найден"));
+            return;
+        };
+        let policy = match script.concurrency {
+            Concurrency::Inherit => loaded.applied.settings.script_concurrency,
+            other => other,
+        };
+        (script, policy)
     };
 
-    cancel.store(false, std::sync::atomic::Ordering::SeqCst);
+    let token = {
+        let mut running = runtime.running.lock();
+        let is_running = running.contains_key(&script.id);
+        match concurrency_decision(policy, is_running) {
+            StartDecision::Ignore => return,
+            StartDecision::Restart => {
+                if let Some(previous) = running.get(&script.id) {
+                    previous.store(true, Ordering::SeqCst);
+                }
+            }
+            StartDecision::Start => {}
+        }
+
+        let token = Arc::new(AtomicBool::new(false));
+        running.insert(script.id.clone(), token.clone());
+        token
+    };
+
     let app = app.clone();
+    let runtime = runtime.clone();
     std::thread::spawn(move || {
         let runner = Runner::new(
-            Box::new(TauriExecutor::new(app)),
+            Box::new(TauriExecutor::new(app.clone())),
             Box::new(StdSleeper),
-            cancel,
+            token.clone(),
         );
         if let Err(error) = runner.run(&script) {
-            eprintln!("agent: script {} failed: {error}", script.id);
+            let _ = app.emit(
+                "script-error",
+                format!("Сценарий «{}»: {error}", script.name),
+            );
+        }
+
+        let mut running = runtime.running.lock();
+        let still_current = running
+            .get(&script.id)
+            .map(|current| Arc::ptr_eq(current, &token))
+            .unwrap_or(false);
+        if still_current {
+            running.remove(&script.id);
         }
     });
 }

@@ -91,6 +91,56 @@ impl ConfigStore {
         Ok(LoadedConfig { applied, draft })
     }
 
+    /// Load the config, quarantining unreadable files instead of aborting startup.
+    /// Returns the loaded config plus human-readable warnings for the UI.
+    pub fn load_recovering(&self) -> (LoadedConfig, Vec<String>) {
+        match self.load() {
+            Ok(loaded) => (loaded, Vec::new()),
+            Err(error) => {
+                let mut warnings = vec![format!("Конфигурация повреждена: {error}")];
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs())
+                    .unwrap_or(0);
+
+                for path in [self.paths.applied(), self.paths.draft()] {
+                    if !path.exists() || read_config(&path).is_ok() {
+                        continue;
+                    }
+                    let stem = path
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "config".to_string());
+                    let quarantine = path.with_file_name(format!("{stem}.corrupt-{stamp}.json"));
+                    if std::fs::rename(&path, &quarantine).is_ok() {
+                        warnings.push(format!(
+                            "Повреждённый файл сохранён как {}",
+                            quarantine.display()
+                        ));
+                    }
+                }
+
+                match self.load() {
+                    Ok(loaded) => (loaded, warnings),
+                    Err(retry_error) => {
+                        warnings.push(format!(
+                            "Не удалось восстановить конфигурацию: {retry_error}"
+                        ));
+                        let config = default_config();
+                        let _ = self.commit(&config);
+                        (
+                            LoadedConfig {
+                                applied: config.clone(),
+                                draft: config,
+                            },
+                            warnings,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     pub fn save_draft(&self, config: &Config) -> Result<()> {
         self.paths.ensure()?;
         write_config(&self.paths.draft(), config)

@@ -73,3 +73,76 @@ fn legacy_json_without_settings_gets_defaults() {
     assert_eq!(c.settings.script_concurrency, Concurrency::Restart);
     assert!(c.settings.close_to_tray);
 }
+
+#[test]
+fn corrupt_config_is_quarantined_and_defaults_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path().to_path_buf());
+    std::fs::create_dir_all(paths.backups()).unwrap();
+    std::fs::write(paths.applied(), "{ this is not valid json").unwrap();
+
+    let store = ConfigStore::new(paths.clone());
+    let (loaded, warnings) = store.load_recovering();
+
+    assert_eq!(loaded.applied.layers.len(), 1);
+    assert_eq!(loaded.draft.layers.len(), 1);
+    assert!(!warnings.is_empty());
+    assert!(warnings.iter().any(|warning| warning.contains("повреждена")));
+
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(
+        names.iter().any(|name| name.contains(".corrupt-")),
+        "corrupt file was not quarantined: {names:?}"
+    );
+}
+
+#[test]
+fn validation_rejects_unknown_native_key() {
+    let mut config = default_config();
+    config.layers[0].controls[0].binding = Binding::Native {
+        action: NativeAction::Key {
+            key: "definitely-not-a-key".into(),
+            modifiers: vec![],
+        },
+    };
+    let errors = validate(&config).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|error| error.path.contains("action.key") && error.message.contains("неизвестная")));
+}
+
+#[test]
+fn validation_rejects_unknown_script_hotkey() {
+    let mut config = default_config();
+    config.scripts.push(Script {
+        id: "s".into(),
+        name: "Сценарий".into(),
+        concurrency: Concurrency::Inherit,
+        steps: vec![Step::Hotkey {
+            key: "definitely-not-a-key".into(),
+            modifiers: vec![],
+            delay_after: 0,
+        }],
+    });
+    config.layers[0].controls[0].binding = Binding::Script {
+        script_id: "s".into(),
+        trigger: None,
+    };
+    let errors = validate(&config).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|error| error.path.contains("steps[0].key") && error.message.contains("неизвестная")));
+}
+
+#[test]
+fn validation_rejects_duplicate_control_ids() {
+    let mut config = default_config();
+    config.layers[0].controls[1].id = "btn-1".into();
+    let errors = validate(&config).unwrap_err();
+    assert!(errors.iter().any(|error| error.message.contains("несколько раз")));
+    assert!(errors.iter().any(|error| error.message.contains("не хватает")));
+}

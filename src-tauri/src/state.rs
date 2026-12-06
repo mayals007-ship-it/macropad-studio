@@ -2,7 +2,7 @@ use anyhow::{anyhow, Result};
 use parking_lot::Mutex;
 
 use macropad_core::config::{AppPaths, ConfigStore, LoadedConfig};
-use macropad_core::usb::find_device;
+use macropad_core::usb::{find_device, HidDevice};
 
 use crate::agent::HotkeyAgent;
 use crate::dto::{DeviceStatusDto, SnapshotDto};
@@ -14,6 +14,7 @@ pub struct AppState {
     pub agent: Mutex<Option<HotkeyAgent>>,
     pub readback: Mutex<Option<SnapshotDto>>,
     pub backup_path: Mutex<Option<String>>,
+    pub warnings: Mutex<Vec<String>>,
 }
 
 impl AppState {
@@ -22,7 +23,7 @@ impl AppState {
             .ok_or_else(|| anyhow!("не найдена папка данных пользователя"))?
             .join("MacroPadStudio");
         let store = ConfigStore::new(AppPaths::from_root(root));
-        let loaded = store.load()?;
+        let (loaded, warnings) = store.load_recovering();
         let device = detect_status();
 
         Ok(Self {
@@ -32,11 +33,27 @@ impl AppState {
             agent: Mutex::new(None),
             readback: Mutex::new(None),
             backup_path: Mutex::new(None),
+            warnings: Mutex::new(warnings),
         })
     }
 
     pub fn detect_status(&self) -> DeviceStatusDto {
-        detect_status()
+        let mut status = detect_status();
+        if status.connected {
+            match HidDevice::open() {
+                Ok(_) => {
+                    status.can_read = self.device.lock().can_read;
+                }
+                Err(error) => {
+                    status.connected = false;
+                    status.can_read = false;
+                    status.error = Some(format!(
+                        "Не удалось открыть vendor-интерфейс: {error}. Закройте вендорскую утилиту."
+                    ));
+                }
+            }
+        }
+        status
     }
 
     pub fn close_to_tray(&self) -> bool {

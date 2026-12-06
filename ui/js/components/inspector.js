@@ -261,10 +261,6 @@ function renderMouseBody(action) {
             .join("")}
         </select>
       </label>
-      <label class="check">
-        <input type="checkbox" data-mouse-double ${mouse.double ? "checked" : ""}>
-        <span>Двойной клик</span>
-      </label>
     `;
   } else {
     fields = `

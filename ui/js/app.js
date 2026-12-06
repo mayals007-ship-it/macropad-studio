@@ -1,4 +1,4 @@
-import { hasTauri, invoke } from "./api.js";
+import { hasTauri, invoke, listen } from "./api.js";
 import { isDirty, state, subscribe, update } from "./state.js";
 import { attachKeypad, renderKeypad } from "./components/keypad.js";
 import { attachLighting, renderLightingScreen } from "./components/lighting.js";
@@ -180,7 +180,9 @@ function renderChrome() {
     hint.textContent = "Ctrl+Enter — записать";
   }
 
-  agentStatus.textContent = "Агент работает";
+  agentStatus.textContent = state.warnings.length
+    ? "Агент: предупреждение"
+    : "Агент работает";
 }
 
 async function detect() {
@@ -199,10 +201,26 @@ async function detect() {
 async function writeToDevice() {
   if (!state.draft || state.busy) return;
 
+  if (state.validation?.length) {
+    showToast(
+      `Исправьте ошибки конфигурации: ${state.validation
+        .slice(0, 3)
+        .map((error) => `${error.path}: ${error.message}`)
+        .join("; ")}`,
+      "error",
+      10000,
+    );
+    return;
+  }
+
   const controls = state.draft.layers.reduce((sum, layer) => sum + layer.controls.length, 0);
   const scriptBindings = state.draft.layers
     .flatMap((layer) => layer.controls)
     .filter((control) => control.kind === "script").length;
+  const commands = (state.draft.scripts ?? [])
+    .flatMap((script) => script.steps)
+    .filter((step) => step.type === "run_command" && step.command?.trim())
+    .map((step) => step.command);
 
   const ok = await showConfirm({
     title: "Записать конфигурацию?",
@@ -215,6 +233,11 @@ async function writeToDevice() {
         <li>подсветка: <strong>${esc(state.draft.layers[0]?.led?.mode ?? "—")}</strong> / <strong>${esc(state.draft.layers[0]?.led?.color ?? "—")}</strong></li>
         <li><strong>${scriptBindings}</strong> привязок к сценариям</li>
       </ul>
+      ${
+        commands.length
+          ? `<div class="modal-warning">В сценариях есть команды, которые будут выполнены при запуске:<pre>${esc(commands.join("\n"))}</pre></div>`
+          : ""
+      }
       <div class="modal-warning">
         Текущая конфигурация макропада будет перезаписана. Перед записью приложение попробует
         сохранить бэкап в папку backups. Если прошивка не отдаёт конфигурацию, бэкап не создастся.
@@ -227,19 +250,22 @@ async function writeToDevice() {
   try {
     await flushSave();
     const report = await invoke("write_device");
+    const updatedDraft = report.draft ?? state.draft;
     update({
-      applied: JSON.parse(JSON.stringify(state.draft)),
+      draft: updatedDraft,
+      applied: JSON.parse(JSON.stringify(updatedDraft)),
       busy: false,
       validation: [],
       readback: report.readback ?? state.readback,
       backupPath: report.backupPath ?? state.backupPath,
+      warnings: [...state.warnings, ...(report.warnings ?? [])],
     });
     showToast(`Записано: ${report.bindings} привязок`, "success");
     if (report.verified === false) {
       showToast("Записано, но проверка чтением не совпала", "error", 10000);
     }
     if (report.warnings?.length) {
-      showToast(`Не удалось зарегистрировать триггеры: ${report.warnings.join("; ")}`, "error", 12000);
+      showToast(`Предупреждения: ${report.warnings.join("; ")}`, "error", 12000);
     }
   } catch (error) {
     update({ busy: false });
@@ -284,7 +310,15 @@ async function init() {
       selectedScriptId: snapshot.draft?.scripts?.[0]?.id ?? null,
       readback: snapshot.readback ?? null,
       backupPath: snapshot.backupPath ?? null,
+      warnings: snapshot.warnings ?? [],
     });
+
+    if (snapshot.warnings?.length) {
+      showToast(snapshot.warnings.join("\n"), "error", 12000);
+    }
+
+    listen("device-status", (event) => update({ device: event.payload })).catch(() => {});
+    listen("script-error", (event) => showToast(String(event.payload), "error", 10000)).catch(() => {});
   } catch (error) {
     renderFatal(String(error));
   }
@@ -300,6 +334,7 @@ document.querySelectorAll(".nav-item").forEach((item) => {
 
 detectButton.addEventListener("click", detect);
 writeButton.addEventListener("click", writeToDevice);
+window.addEventListener("validation-changed", renderChrome);
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey && event.key === "Enter") {
     event.preventDefault();

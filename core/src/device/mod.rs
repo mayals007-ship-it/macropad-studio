@@ -1,7 +1,7 @@
 use crate::config::{Binding, Config, NativeAction};
 use crate::protocol::{
     encode_binding, encode_led, finish_binding, identify_packet, key_id, parse_identify, parse_record,
-    read_layer_packet, DeviceLayout, Packet, ProtocolError, ReadRecord,
+    read_layer_packet, DeviceLayout, Packet, ProtocolError, ReadKind, ReadRecord,
 };
 use crate::usb::{write_all_checked, DeviceWriter, UsbError};
 use serde::Serialize;
@@ -145,7 +145,51 @@ pub fn parse_snapshot(packets: &[Packet], keys: u8, knobs: u8) -> Option<DeviceS
     })
 }
 
-fn trigger_action(trigger: &str) -> Result<NativeAction, ProtocolError> {
+pub fn verify_snapshot(config: &Config, snapshot: &DeviceSnapshot) -> bool {
+    for (layer_index, layer) in config.layers.iter().enumerate() {
+        let Some(read_layer) = snapshot.layers.get(layer_index) else {
+            return false;
+        };
+
+        for control in &layer.controls {
+            let Ok(slot) = key_id(&control.id) else {
+                return false;
+            };
+            let action = match &control.binding {
+                Binding::Native { action } => action.clone(),
+                Binding::Script { trigger, .. } => {
+                    let Some(trigger) = trigger.as_deref() else {
+                        return false;
+                    };
+                    let Ok(action) = trigger_action(trigger) else {
+                        return false;
+                    };
+                    action
+                }
+            };
+            let Ok(packets) = encode_binding(slot, (layer_index + 1) as u8, &action) else {
+                return false;
+            };
+            let Some(expected) = packets.first() else {
+                return false;
+            };
+            let Some(record) = read_layer
+                .records
+                .iter()
+                .find(|record| record.slot == slot && !matches!(record.kind, ReadKind::Delay(_) | ReadKind::Led(_)))
+            else {
+                return false;
+            };
+            if record.raw.len() < expected.len() || record.raw[2..] != expected[2..] {
+                return false;
+            }
+        }
+    }
+
+    true
+}
+
+pub fn trigger_action(trigger: &str) -> Result<NativeAction, ProtocolError> {
     let parts: Vec<&str> = trigger.split('-').filter(|part| !part.is_empty()).collect();
     if parts.len() < 2 {
         return Err(ProtocolError::Invalid(format!(

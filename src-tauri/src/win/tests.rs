@@ -1,7 +1,7 @@
 use macropad_core::config::Shell;
 
 use super::input::vk_for_key;
-use super::shell::command_for;
+use super::shell::{command_for, normalize_path};
 
 #[test]
 fn vk_table_covers_letters_digits_fkeys_and_navigation() {
@@ -30,4 +30,13 @@ fn cmd_command_keeps_unicode_and_spaces_as_one_argument() {
     let (program, args) = command_for(Shell::Cmd, "echo Привет мир");
     assert_eq!(program, "cmd");
     assert_eq!(args, vec!["/C".to_string(), "echo Привет мир".to_string()]);
+}
+
+#[test]
+fn quoted_paths_from_copy_as_path_are_unwrapped() {
+    assert_eq!(
+        normalize_path(r#""C:\Мои программы\Блокнот.exe""#),
+        r"C:\Мои программы\Блокнот.exe"
+    );
+    assert_eq!(normalize_path(r#"C:\Apps\app.exe"#), r#"C:\Apps\app.exe"#);
 }

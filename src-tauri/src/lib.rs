@@ -6,7 +6,9 @@ mod logging;
 mod state;
 mod win;
 
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
+
+use macropad_core::usb::find_device;
 
 use agent::HotkeyAgent;
 use state::AppState;
@@ -33,10 +35,12 @@ pub fn run() {
 
             match HotkeyAgent::start(app.handle().clone()) {
                 Ok(agent) => {
-                    for warning in agent.reload(&applied) {
+                    let warnings = agent.reload(&applied);
+                    for warning in &warnings {
                         eprintln!("agent: {warning}");
                     }
                     let state = app.state::<AppState>();
+                    state.warnings.lock().extend(warnings);
                     *state.agent.lock() = Some(agent);
                 }
                 Err(error) => eprintln!("agent: {error}"),
@@ -45,6 +49,28 @@ pub fn run() {
             if let Err(error) = agent::tray::build(app.handle()) {
                 eprintln!("tray: {error}");
             }
+
+            if !std::env::args().any(|argument| argument == "--autostart") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                }
+            }
+
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let present = find_device().ok().flatten().is_some();
+                let state = app_handle.state::<AppState>();
+                let mut device = state.device.lock();
+                if !present && device.connected {
+                    device.connected = false;
+                    device.can_read = false;
+                    device.error = Some("Макропад отключён".into());
+                    let dto = device.clone();
+                    drop(device);
+                    let _ = app_handle.emit("device-status", dto);
+                }
+            });
 
             Ok(())
         })

@@ -204,7 +204,12 @@ pub fn mouse_move(dx: i32, dy: i32) -> Result<(), String> {
 }
 
 pub fn mouse_scroll(delta: i32) -> Result<(), String> {
-    send_inputs(&[mouse_input(MOUSEEVENTF_WHEEL, 0, 0, (delta * 120) as u32)])
+    send_inputs(&[mouse_input(
+        MOUSEEVENTF_WHEEL,
+        0,
+        0,
+        delta.saturating_mul(120) as u32,
+    )])
 }
 
 pub fn media_key(name: &str) -> Result<(), String> {

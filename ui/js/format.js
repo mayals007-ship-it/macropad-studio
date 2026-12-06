@@ -83,7 +83,7 @@ export function keyLabel(key) {
   if (!key) return "—";
   const lower = String(key).toLowerCase();
   if (KEY_LABELS[lower]) return KEY_LABELS[lower];
-  if (lower.startsWith("f") && /^f\\d+$/.test(lower)) return lower.toUpperCase();
+  if (lower.startsWith("f") && /^f\d+$/.test(lower)) return lower.toUpperCase();
   if (lower.length === 1) return lower.toUpperCase();
   return key;
 }

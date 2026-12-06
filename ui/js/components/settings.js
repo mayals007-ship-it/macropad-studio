@@ -5,6 +5,7 @@ import { state, update } from "../state.js";
 import { showToast } from "./toasts.js";
 
 let agentPaused = false;
+let autostartActual = null;
 
 function toggleRow(key, title, description, checked) {
   return `
@@ -23,6 +24,7 @@ function toggleRow(key, title, description, checked) {
 
 export function renderSettingsScreen() {
   const settings = state.draft.settings;
+  const autostartChecked = autostartActual ?? settings.autostart;
 
   return `
     <section class="screen-head">
@@ -40,7 +42,7 @@ export function renderSettingsScreen() {
             <h2>Поведение</h2>
             <span class="settings-hint">Windows</span>
           </div>
-          ${toggleRow("autostart", "Запускать вместе с Windows", "Приложение будет тихо стартовать в трее.", settings.autostart)}
+          ${toggleRow("autostart", "Запускать вместе с Windows", "Приложение будет тихо стартовать в трее.", autostartChecked)}
           ${toggleRow("closeToTray", "Закрывать в трей", "Крестик прячет окно, агент продолжает работать.", settings.closeToTray)}
         </section>
 
@@ -113,6 +115,7 @@ export function attachSettings(root) {
     const enabled = event.target.checked;
     try {
       await invoke("set_autostart", { enabled });
+      autostartActual = enabled;
       saveSettings((settings) => {
         settings.autostart = enabled;
       });
@@ -168,8 +171,8 @@ export function attachSettings(root) {
 
   invoke("get_autostart")
     .then((enabled) => {
-      if (enabled !== state.draft.settings.autostart) {
-        state.draft.settings.autostart = enabled;
+      if (enabled !== autostartActual) {
+        autostartActual = enabled;
         update({ draft: state.draft });
       }
     })
