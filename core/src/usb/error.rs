@@ -10,10 +10,20 @@ pub enum UsbError {
     ShortWrite { written: usize, expected: usize },
     #[error("запрещённая команда 0x{0:02x}")]
     Forbidden(u8),
+    #[error("устройство отключено")]
+    Disconnected,
+    #[error("протокол: {0}")]
+    Protocol(String),
 }
 
 impl From<hidapi::HidError> for UsbError {
     fn from(error: hidapi::HidError) -> Self {
         Self::Hid(error.to_string())
+    }
+}
+
+impl From<crate::protocol::ProtocolError> for UsbError {
+    fn from(error: crate::protocol::ProtocolError) -> Self {
+        Self::Protocol(error.to_string())
     }
 }

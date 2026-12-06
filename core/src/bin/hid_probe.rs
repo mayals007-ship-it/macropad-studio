@@ -1,6 +1,7 @@
 use anyhow::{anyhow, Result};
 
 use macropad_core::config::{LedConfig, NativeAction};
+use macropad_core::device::read_snapshot;
 use macropad_core::protocol::{
     encode_binding, encode_led, finish_binding, identify_packet, read_layer_packet,
 };
@@ -16,6 +17,11 @@ fn main() -> Result<()> {
             let knobs = parse_u8(args.get(2), "knobs")?;
             let layer = parse_u8(args.get(3), "layer")?;
             read(keys, knobs, layer)
+        }
+        Some("snapshot") => {
+            let keys = parse_u8(args.get(1), "keys")?;
+            let knobs = parse_u8(args.get(2), "knobs")?;
+            snapshot(keys, knobs)
         }
         Some("led") => {
             let mode = args.get(1).cloned().unwrap_or_else(|| "backlight".into());
@@ -37,6 +43,7 @@ fn main() -> Result<()> {
             println!("  hid_probe list");
             println!("  hid_probe identify");
             println!("  hid_probe read <keys> <knobs> <layer>");
+            println!("  hid_probe snapshot <keys> <knobs>");
             println!("  hid_probe led <mode> <color>");
             println!("  hid_probe bind <key_id> <layer> <key> [mods...]");
             Ok(())
@@ -82,6 +89,15 @@ fn read(keys: u8, knobs: u8, layer: u8) -> Result<()> {
     }
     if count == 0 {
         println!("no reply (readback is not supported)");
+    }
+    Ok(())
+}
+
+fn snapshot(keys: u8, knobs: u8) -> Result<()> {
+    let mut device = HidDevice::open()?;
+    match read_snapshot(&mut device, keys, knobs)? {
+        Some(snapshot) => println!("{snapshot:#?}"),
+        None => println!("no reply (readback is not supported)"),
     }
     Ok(())
 }
