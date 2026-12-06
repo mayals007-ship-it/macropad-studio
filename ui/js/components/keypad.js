@@ -1,5 +1,6 @@
-import { currentControl, currentLayer, state, selectControl } from "../state.js";
+import { currentLayer, state, selectControl } from "../state.js";
 import { esc, formatAction, isNative } from "../format.js";
+import { attachInspector, renderInspector } from "./inspector.js";
 
 const BUTTONS = ["btn-1", "btn-2", "btn-3", "btn-4", "btn-5", "btn-6"];
 const ACCENTS = ["#22d3ee", "#818cf8", "#c084fc", "#fbbf24", "#34d399", "#fb7185"];
@@ -64,41 +65,6 @@ function renderKnob(layer) {
   `;
 }
 
-function renderInspector(layer) {
-  const control = currentControl() ?? layer?.controls?.[0];
-  if (!control) {
-    return `<aside class="inspector"><div class="inspector-empty">Выберите контрол</div></aside>`;
-  }
-
-  return `
-    <aside class="inspector" id="inspector">
-      <div class="inspector-head">
-        <span class="eyebrow">Выбрано</span>
-        <div class="inspector-title-row">
-          <h3>${esc(control.label)}</h3>
-          <span class="control-id">${esc(control.id)}</span>
-        </div>
-      </div>
-
-      <div class="preview-keycap">
-        <span class="preview-accent"></span>
-        <span class="preview-label">${esc(control.label)}</span>
-        <span class="preview-action">${esc(formatAction(control))}</span>
-      </div>
-
-      <div class="inspector-rows">
-        <div class="inspector-row"><span>Тип</span><strong>${isNative(control) ? "Работает без ПК" : "Нужен агент"}</strong></div>
-        <div class="inspector-row"><span>Слой</span><strong>${esc(layer?.name ?? "—")}</strong></div>
-        <div class="inspector-row"><span>Контрол</span><strong>${esc(control.id)}</strong></div>
-      </div>
-
-      <div class="inspector-hint">
-        Редактор действий появится на следующем шаге. Пока можно выбрать клавишу и посмотреть текущее назначение.
-      </div>
-    </aside>
-  `;
-}
-
 export function renderKeypad() {
   const layer = currentLayer();
   if (!layer) {
@@ -138,4 +104,5 @@ export function attachKeypad(root) {
   root.querySelectorAll("[data-control-id]").forEach((element) => {
     element.addEventListener("click", () => selectControl(element.dataset.controlId));
   });
+  attachInspector(root);
 }

@@ -2,6 +2,7 @@ import { hasTauri, invoke } from "./api.js";
 import { isDirty, state, subscribe, update } from "./state.js";
 import { attachKeypad, renderKeypad } from "./components/keypad.js";
 import { showToast } from "./components/toasts.js";
+import { flushSave } from "./persistence.js";
 import { esc } from "./format.js";
 
 const screens = {
@@ -171,10 +172,12 @@ async function writeToDevice() {
 
   update({ busy: true });
   try {
+    await flushSave();
     const report = await invoke("write_device");
     update({
       applied: JSON.parse(JSON.stringify(state.draft)),
       busy: false,
+      validation: [],
     });
     showToast(`Записано: ${report.bindings} привязок`, "success");
   } catch (error) {
