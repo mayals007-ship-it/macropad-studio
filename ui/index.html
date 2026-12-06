@@ -4,6 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MacroPad Studio</title>
+  <script>
+    (() => {
+      try {
+        const cached = localStorage.getItem("macropad-theme");
+        if (cached === "light" || cached === "dark") {
+          document.documentElement.dataset.theme = cached;
+        }
+      } catch {}
+    })();
+  </script>
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="styles/app.css">
   <link rel="stylesheet" href="styles/keypad.css">
@@ -13,6 +23,7 @@
   <link rel="stylesheet" href="styles/settings.css">
   <link rel="stylesheet" href="styles/device.css">
   <link rel="stylesheet" href="styles/modal.css">
+  <link rel="stylesheet" href="styles/light.css">
 </head>
 <body>
   <div class="app">
@@ -32,6 +43,11 @@
         </div>
         <button class="btn btn-ghost" id="btn-detect" type="button">Проверить</button>
         <button class="btn btn-primary" id="btn-write" type="button" disabled>Записать</button>
+      </div>
+
+      <div class="theme-switch" role="group" aria-label="Тема интерфейса">
+        <button class="theme-choice" type="button" data-theme-choice="dark" title="Тёмная тема">☾</button>
+        <button class="theme-choice" type="button" data-theme-choice="light" title="Светлая тема">☀</button>
       </div>
 
       <div class="window-controls" aria-label="Управление окном">

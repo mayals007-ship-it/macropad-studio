@@ -7,7 +7,7 @@ import { attachSettings, renderSettingsScreen } from "./components/settings.js";
 import { attachDevice, renderDeviceScreen } from "./components/device.js";
 import { showConfirm } from "./components/modal.js";
 import { showToast } from "./components/toasts.js";
-import { flushSave } from "./persistence.js";
+import { flushSave, scheduleSave } from "./persistence.js";
 import { esc } from "./format.js";
 
 const screens = {
@@ -183,6 +183,28 @@ function renderChrome() {
   agentStatus.textContent = state.warnings.length
     ? "Агент: предупреждение"
     : "Агент работает";
+
+  applyTheme(state.draft?.settings?.theme ?? document.documentElement.dataset.theme ?? "dark");
+}
+
+function applyTheme(theme) {
+  const value = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = value;
+  try {
+    localStorage.setItem("macropad-theme", value);
+  } catch {}
+  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.themeChoice === value);
+  });
+}
+
+function setTheme(theme) {
+  const value = theme === "light" ? "light" : "dark";
+  applyTheme(value);
+  if (!state.draft) return;
+  state.draft.settings.theme = value;
+  update({ draft: state.draft });
+  scheduleSave();
 }
 
 async function detect() {
@@ -313,6 +335,8 @@ async function init() {
       warnings: snapshot.warnings ?? [],
     });
 
+    applyTheme(snapshot.draft?.settings?.theme ?? "dark");
+
     if (snapshot.warnings?.length) {
       showToast(snapshot.warnings.join("\n"), "error", 12000);
     }
@@ -346,6 +370,12 @@ document.querySelectorAll("[data-window-action]").forEach((button) => {
     if (action === "close") appWindow.close?.().catch(() => {});
   });
 });
+
+document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+  button.addEventListener("click", () => setTheme(button.dataset.themeChoice));
+});
+
+applyTheme(document.documentElement.dataset.theme ?? "dark");
 
 document.querySelector(".topbar")?.addEventListener("dblclick", (event) => {
   if (event.target.closest("button")) return;

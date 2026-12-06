@@ -108,6 +108,42 @@ button, input, select {
   margin-left: 8px;
 }
 
+.theme-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: rgba(11, 15, 20, 0.4);
+}
+
+.theme-choice {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.theme-choice:hover {
+  color: var(--text);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.theme-choice.is-active {
+  color: var(--accent);
+  background: rgba(34, 211, 238, 0.12);
+}
+
 .win-btn {
   display: grid;
   place-items: center;
