@@ -116,3 +116,7 @@ Ctrl + Alt + Shift + F13 … F24
 Таблицы HID-кодов и векторы протокола основаны на [ch57x-keyboard-tool](https://github.com/kriomant/ch57x-keyboard-tool) (MIT). Факты о чтении, слотах и подсветке сверены с [macropad-rebind](https://github.com/jvspier/macropad-rebind) и [sikai-macos-mini-keyboard-configurator](https://github.com/renanborgez/sikai-macos-mini-keyboard-configurator). Подробности — в [NOTICE](NOTICE).
 
 Проект не связан с SIKAI CASE, Trisat или производителем чипа.
+
+## Лицензия
+
+MIT. См. [LICENSE](LICENSE).
