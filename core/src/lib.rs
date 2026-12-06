@@ -3,4 +3,5 @@
 pub mod config;
 pub mod device;
 pub mod protocol;
+pub mod script;
 pub mod usb;

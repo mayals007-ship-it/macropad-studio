@@ -2,6 +2,7 @@ import { hasTauri, invoke } from "./api.js";
 import { isDirty, state, subscribe, update } from "./state.js";
 import { attachKeypad, renderKeypad } from "./components/keypad.js";
 import { attachLighting, renderLightingScreen } from "./components/lighting.js";
+import { attachScripts, renderScriptsScreen } from "./components/scripts.js";
 import { showToast } from "./components/toasts.js";
 import { flushSave } from "./persistence.js";
 import { esc } from "./format.js";
@@ -53,6 +54,8 @@ function render() {
     renderKeys(screen);
   } else if (state.screen === "lighting") {
     renderLighting();
+  } else if (state.screen === "scripts") {
+    renderScripts();
   } else {
     renderPlaceholder(screen);
   }
@@ -115,6 +118,11 @@ function renderLayerTabs() {
 function renderLighting() {
   main.innerHTML = renderLightingScreen();
   attachLighting(main);
+}
+
+function renderScripts() {
+  main.innerHTML = renderScriptsScreen();
+  attachScripts(main);
 }
 
 function renderPlaceholder(screen) {
@@ -228,6 +236,7 @@ async function init() {
       validation: snapshot.validation ?? [],
       selectedId:
         snapshot.draft?.layers?.[0]?.controls?.[0]?.id ?? "btn-1",
+      selectedScriptId: snapshot.draft?.scripts?.[0]?.id ?? null,
     });
   } catch (error) {
     renderFatal(String(error));

@@ -4,6 +4,7 @@ export const state = {
   device: null,
   validation: [],
   selectedId: "btn-1",
+  selectedScriptId: null,
   screen: "keys",
   layer: 0,
   busy: false,
@@ -34,6 +35,11 @@ export function currentControl() {
   const layer = currentLayer();
   if (!layer) return null;
   return layer.controls.find((control) => control.id === state.selectedId) ?? layer.controls[0] ?? null;
+}
+
+export function currentScript() {
+  const scripts = state.draft?.scripts ?? [];
+  return scripts.find((script) => script.id === state.selectedScriptId) ?? scripts[0] ?? null;
 }
 
 export function isDirty() {

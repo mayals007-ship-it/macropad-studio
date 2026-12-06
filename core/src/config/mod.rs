@@ -9,4 +9,4 @@ mod tests;
 pub use default::default_config;
 pub use model::*;
 pub use store::{AppPaths, ConfigStore, LoadedConfig};
-pub use validate::{validate, ValidationError};
+pub use validate::{validate, validate_script, ValidationError};
