@@ -90,13 +90,19 @@ pub enum MouseAction {
         button: String,
         #[serde(default)]
         double: bool,
+        #[serde(default)]
+        modifiers: Vec<String>,
     },
     Wheel {
         delta: i8,
+        #[serde(default)]
+        modifiers: Vec<String>,
     },
     Move {
         dx: i8,
         dy: i8,
+        #[serde(default)]
+        modifiers: Vec<String>,
     },
 }
 

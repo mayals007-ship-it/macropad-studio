@@ -64,7 +64,10 @@ fn wheel(id: &str, label: &str, delta: i8) -> Control {
         label: label.to_string(),
         binding: Binding::Native {
             action: NativeAction::Mouse {
-                action: MouseAction::Wheel { delta },
+                action: MouseAction::Wheel {
+                    delta,
+                    modifiers: vec![],
+                },
             },
         },
     }
