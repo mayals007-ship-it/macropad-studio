@@ -1,5 +1,7 @@
 # MacroPad Studio
 
+**Русский** · [English](README.en.md)
+
 Современная Windows-программа на Rust/Tauri для настройки макропада **`1189:8840`** — 6 кнопок + 1 энкодер.
 
 ![Экран кнопок](docs/screenshots/keys.png)
