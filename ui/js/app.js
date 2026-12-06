@@ -196,6 +196,9 @@ async function writeToDevice() {
       validation: [],
     });
     showToast(`Записано: ${report.bindings} привязок`, "success");
+    if (report.warnings?.length) {
+      showToast(`Не удалось зарегистрировать триггеры: ${report.warnings.join("; ")}`, "error", 12000);
+    }
   } catch (error) {
     update({ busy: false });
     showToast(String(error), "error", 8000);

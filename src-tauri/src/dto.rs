@@ -51,6 +51,7 @@ pub struct WriteReportDto {
     pub packets: usize,
     pub verified: Option<bool>,
     pub backup_path: Option<String>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

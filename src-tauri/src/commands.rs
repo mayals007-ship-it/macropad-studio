@@ -7,6 +7,7 @@ use macropad_core::config::{validate, Config, LedConfig};
 use macropad_core::device::{read_snapshot, write_config};
 use macropad_core::protocol::encode_led;
 use macropad_core::script::{Runner, StdSleeper};
+use macropad_core::trigger::allocate_triggers;
 use macropad_core::usb::{write_all_checked, HidDevice};
 
 use crate::dto::{AppStateDto, DeviceStatusDto, SnapshotDto, WriteReportDto};
@@ -58,7 +59,10 @@ pub fn read_device(state: State<'_, AppState>) -> Result<Option<SnapshotDto>, St
 
 #[tauri::command]
 pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String> {
-    let draft = { state.loaded.lock().draft.clone() };
+    let mut draft = { state.loaded.lock().draft.clone() };
+
+    allocate_triggers(&mut draft)
+        .map_err(|error| format!("Не удалось назначить триггеры: {error}"))?;
 
     if let Err(errors) = validate(&draft) {
         let message = errors
@@ -77,14 +81,27 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
         .store
         .commit(&draft)
         .map_err(|error| error.to_string())?;
-    state.loaded.lock().applied = draft;
+
+    {
+        let mut loaded = state.loaded.lock();
+        loaded.draft = draft.clone();
+        loaded.applied = draft.clone();
+    }
     state.device.lock().connected = true;
+
+    let warnings = state
+        .agent
+        .lock()
+        .as_mut()
+        .map(|agent| agent.reload(&draft))
+        .unwrap_or_default();
 
     Ok(WriteReportDto {
         bindings: stats.bindings,
         packets: stats.packets,
         verified: None,
         backup_path: None,
+        warnings,
     })
 }
 

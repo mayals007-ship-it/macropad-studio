@@ -4,12 +4,14 @@ use parking_lot::Mutex;
 use macropad_core::config::{AppPaths, ConfigStore, LoadedConfig};
 use macropad_core::usb::find_device;
 
+use crate::agent::HotkeyAgent;
 use crate::dto::DeviceStatusDto;
 
 pub struct AppState {
     pub store: ConfigStore,
     pub loaded: Mutex<LoadedConfig>,
     pub device: Mutex<DeviceStatusDto>,
+    pub agent: Mutex<Option<HotkeyAgent>>,
 }
 
 impl AppState {
@@ -25,6 +27,7 @@ impl AppState {
             store,
             loaded: Mutex::new(loaded),
             device: Mutex::new(device),
+            agent: Mutex::new(None),
         })
     }
 
