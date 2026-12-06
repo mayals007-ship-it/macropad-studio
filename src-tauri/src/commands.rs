@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use macropad_core::config::{validate, Config, LedConfig};
-use macropad_core::device::{read_snapshot, write_config};
-use macropad_core::protocol::encode_led;
+use macropad_core::config::{validate, AppPaths, Config, LedConfig};
+use macropad_core::device::{read_snapshot, write_config, DeviceSnapshot};
+use macropad_core::protocol::{encode_led, key_id};
 use macropad_core::script::{Runner, StdSleeper};
 use macropad_core::trigger::allocate_triggers;
 use macropad_core::usb::{write_all_checked, HidDevice};
@@ -27,8 +27,8 @@ pub fn get_state(state: State<'_, AppState>) -> AppStateDto {
         applied: loaded.applied.clone(),
         device,
         validation,
-        readback: None,
-        backup_path: None,
+        readback: state.readback.lock().clone(),
+        backup_path: state.backup_path.lock().clone(),
     }
 }
 
@@ -51,11 +51,13 @@ pub fn read_device(state: State<'_, AppState>) -> Result<Option<SnapshotDto>, St
     let mut device = HidDevice::open().map_err(|error| error.to_string())?;
     let snapshot = read_snapshot(&mut device, 6, 1).map_err(|error| error.to_string())?;
 
-    if snapshot.is_some() {
+    let dto = snapshot.map(SnapshotDto::from);
+    if dto.is_some() {
         state.device.lock().can_read = true;
     }
+    *state.readback.lock() = dto.clone();
 
-    Ok(snapshot.map(SnapshotDto::from))
+    Ok(dto)
 }
 
 #[tauri::command]
@@ -75,7 +77,19 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
     }
 
     let mut device = HidDevice::open().map_err(|error| error.to_string())?;
+
+    let before = read_snapshot(&mut device, 6, 1).ok().flatten();
+    let backup_path = before
+        .as_ref()
+        .and_then(|snapshot| save_backup(state.store.paths(), snapshot).ok());
+
     let stats = write_config(&mut device, &draft).map_err(|error| error.to_string())?;
+
+    let after = read_snapshot(&mut device, 6, 1).ok().flatten();
+    let verified = after
+        .as_ref()
+        .map(|snapshot| verify_snapshot(&draft, snapshot));
+    let readback = after.map(SnapshotDto::from);
     drop(device);
 
     state
@@ -89,6 +103,10 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
         loaded.applied = draft.clone();
     }
     state.device.lock().connected = true;
+    if let Some(snapshot) = readback.clone() {
+        *state.readback.lock() = Some(snapshot);
+    }
+    *state.backup_path.lock() = backup_path.clone();
 
     let warnings = state
         .agent
@@ -100,10 +118,58 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
     Ok(WriteReportDto {
         bindings: stats.bindings,
         packets: stats.packets,
-        verified: None,
-        backup_path: None,
+        verified,
+        backup_path,
         warnings,
+        readback,
     })
+}
+
+fn save_backup(paths: &AppPaths, snapshot: &DeviceSnapshot) -> Result<String, String> {
+    let directory = paths.backups();
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let mut path = directory.join(format!("backup-{stamp}.json"));
+    let mut suffix = 1;
+    while path.exists() {
+        path = directory.join(format!("backup-{stamp}-{suffix}.json"));
+        suffix += 1;
+    }
+
+    let json = serde_json::to_vec_pretty(snapshot).map_err(|error| error.to_string())?;
+    std::fs::write(&path, json).map_err(|error| error.to_string())?;
+    Ok(path.display().to_string())
+}
+
+fn verify_snapshot(config: &Config, snapshot: &DeviceSnapshot) -> bool {
+    for (layer_index, layer) in config.layers.iter().enumerate() {
+        let Some(read_layer) = snapshot.layers.get(layer_index) else {
+            return false;
+        };
+        for control in &layer.controls {
+            let Ok(slot) = key_id(&control.id) else {
+                return false;
+            };
+            if !read_layer.records.iter().any(|record| record.slot == slot) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[tauri::command]
+pub fn backup_device(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
+    let snapshot = read_snapshot(&mut device, 6, 1)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "прошивка не отдаёт конфигурацию".to_string())?;
+
+    let path = save_backup(state.store.paths(), &snapshot)?;
+    *state.backup_path.lock() = Some(path.clone());
+    *state.readback.lock() = Some(SnapshotDto::from(snapshot));
+    Ok(Some(path))
 }
 
 #[tauri::command]

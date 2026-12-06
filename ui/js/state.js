@@ -8,6 +8,8 @@ export const state = {
   screen: "keys",
   layer: 0,
   busy: false,
+  readback: null,
+  backupPath: null,
 };
 
 const subscribers = new Set();

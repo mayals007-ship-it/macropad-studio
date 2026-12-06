@@ -1,4 +1,5 @@
 use crate::config::{LedConfig, MouseAction, NativeAction};
+use serde::Serialize;
 
 use super::error::ProtocolError;
 use super::keycodes::{media_usage, modifier_bits, mouse_modifier_bits, parse_key};
@@ -8,13 +9,13 @@ use super::keycodes::{media_usage, modifier_bits, mouse_modifier_bits, parse_key
 /// id is sent first and the 64-byte report is padded with one trailing zero.
 pub type Packet = [u8; 64];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct DeviceLayout {
     pub keys: u8,
     pub knobs: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum ReadKind {
     Keyboard { count: u8, pairs: Vec<(u8, u8)> },
     Media(u16),
@@ -24,7 +25,7 @@ pub enum ReadKind {
     Unknown(u8),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReadRecord {
     pub slot: u8,
     pub layer: u8,
@@ -249,7 +250,7 @@ pub fn parse_record(payload: &[u8]) -> Option<ReadRecord> {
         0x02 => ReadKind::Media(u16::from_le_bytes([payload[11], payload[12]])),
         0x03 => ReadKind::Mouse {
             action: payload[10],
-            bytes: payload[10..15.min(payload.len())].to_vec(),
+            bytes: payload[10..16.min(payload.len())].to_vec(),
         },
         0x05 => {
             if payload.len() < 7 {

@@ -4,6 +4,7 @@ use crate::protocol::{
     read_layer_packet, DeviceLayout, Packet, ProtocolError, ReadRecord,
 };
 use crate::usb::{write_all_checked, DeviceWriter, UsbError};
+use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteStats {
@@ -11,13 +12,13 @@ pub struct WriteStats {
     pub packets: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DeviceSnapshot {
     pub layout: DeviceLayout,
     pub layers: Vec<ReadLayer>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReadLayer {
     pub index: u8,
     pub records: Vec<ReadRecord>,

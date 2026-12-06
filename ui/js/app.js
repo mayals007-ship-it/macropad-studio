@@ -4,6 +4,7 @@ import { attachKeypad, renderKeypad } from "./components/keypad.js";
 import { attachLighting, renderLightingScreen } from "./components/lighting.js";
 import { attachScripts, renderScriptsScreen } from "./components/scripts.js";
 import { attachSettings, renderSettingsScreen } from "./components/settings.js";
+import { attachDevice, renderDeviceScreen } from "./components/device.js";
 import { showToast } from "./components/toasts.js";
 import { flushSave } from "./persistence.js";
 import { esc } from "./format.js";
@@ -59,6 +60,8 @@ function render() {
     renderScripts();
   } else if (state.screen === "settings") {
     renderSettings();
+  } else if (state.screen === "device") {
+    renderDevice();
   } else {
     renderPlaceholder(screen);
   }
@@ -133,6 +136,11 @@ function renderSettings() {
   attachSettings(main);
 }
 
+function renderDevice() {
+  main.innerHTML = renderDeviceScreen();
+  attachDevice(main);
+}
+
 function renderPlaceholder(screen) {
   main.innerHTML = `
     <section class="screen-head">
@@ -202,8 +210,13 @@ async function writeToDevice() {
       applied: JSON.parse(JSON.stringify(state.draft)),
       busy: false,
       validation: [],
+      readback: report.readback ?? state.readback,
+      backupPath: report.backupPath ?? state.backupPath,
     });
     showToast(`Записано: ${report.bindings} привязок`, "success");
+    if (report.verified === false) {
+      showToast("Записано, но проверка чтением не совпала", "error", 10000);
+    }
     if (report.warnings?.length) {
       showToast(`Не удалось зарегистрировать триггеры: ${report.warnings.join("; ")}`, "error", 12000);
     }
@@ -248,6 +261,8 @@ async function init() {
       selectedId:
         snapshot.draft?.layers?.[0]?.controls?.[0]?.id ?? "btn-1",
       selectedScriptId: snapshot.draft?.scripts?.[0]?.id ?? null,
+      readback: snapshot.readback ?? null,
+      backupPath: snapshot.backupPath ?? null,
     });
   } catch (error) {
     renderFatal(String(error));

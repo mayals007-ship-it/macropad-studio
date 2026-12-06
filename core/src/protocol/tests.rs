@@ -135,6 +135,13 @@ fn ctrl_wheel_encodes_mouse_modifier() {
 }
 
 #[test]
+fn key_and_media_names_are_readable() {
+    assert_eq!(key_name(0x04), Some("a"));
+    assert_eq!(key_name(0x68), Some("f13"));
+    assert_eq!(media_name(0xe9), Some("volumeup"));
+}
+
+#[test]
 fn dangerous_commands_are_forbidden() {
     assert!(is_forbidden(0xef));
     assert!(is_forbidden(0xfc));

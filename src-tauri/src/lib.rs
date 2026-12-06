@@ -62,6 +62,7 @@ pub fn run() {
             commands::save_draft,
             commands::detect_device,
             commands::read_device,
+            commands::backup_device,
             commands::write_device,
             commands::test_led,
             commands::test_script,

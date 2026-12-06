@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use crate::config::Step;
 
-pub trait ActionExecutor {
+pub trait ActionExecutor: Send {
     fn execute(&self, step: &Step) -> Result<(), String>;
 }
 
-pub trait Sleeper {
+pub trait Sleeper: Send {
     fn sleep_ms(&self, ms: u64);
 }
 

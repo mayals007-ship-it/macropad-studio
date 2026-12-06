@@ -152,3 +152,107 @@ pub fn media_usage(name: &str) -> Option<u16> {
         _ => return None,
     })
 }
+
+pub fn key_name(code: u8) -> Option<&'static str> {
+    const LETTERS: [&str; 26] = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q",
+        "r", "s", "t", "u", "v", "w", "x", "y", "z",
+    ];
+    const DIGITS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    const F1_TO_F12: [&str; 12] = [
+        "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    ];
+    const F13_TO_F24: [&str; 12] = [
+        "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24",
+    ];
+
+    if (0x04..=0x1d).contains(&code) {
+        return Some(LETTERS[(code - 0x04) as usize]);
+    }
+    if (0x1e..=0x27).contains(&code) {
+        return Some(DIGITS[(code - 0x1e) as usize]);
+    }
+    if (0x3a..=0x45).contains(&code) {
+        return Some(F1_TO_F12[(code - 0x3a) as usize]);
+    }
+    if (0x68..=0x73).contains(&code) {
+        return Some(F13_TO_F24[(code - 0x68) as usize]);
+    }
+
+    Some(match code {
+        0x28 => "enter",
+        0x29 => "esc",
+        0x2a => "backspace",
+        0x2b => "tab",
+        0x2c => "space",
+        0x2d => "minus",
+        0x2e => "equal",
+        0x2f => "leftbracket",
+        0x30 => "rightbracket",
+        0x31 => "backslash",
+        0x32 => "nonushash",
+        0x33 => "semicolon",
+        0x34 => "quote",
+        0x35 => "grave",
+        0x36 => "comma",
+        0x37 => "dot",
+        0x38 => "slash",
+        0x39 => "capslock",
+        0x46 => "printscreen",
+        0x47 => "scrolllock",
+        0x48 => "pause",
+        0x49 => "insert",
+        0x4a => "home",
+        0x4b => "pageup",
+        0x4c => "delete",
+        0x4d => "end",
+        0x4e => "pagedown",
+        0x4f => "right",
+        0x50 => "left",
+        0x51 => "down",
+        0x52 => "up",
+        0x53 => "numlock",
+        0x54 => "numpadslash",
+        0x55 => "numpadasterisk",
+        0x56 => "numpadminus",
+        0x57 => "numpadplus",
+        0x58 => "numpadenter",
+        0x59 => "numpad1",
+        0x5a => "numpad2",
+        0x5b => "numpad3",
+        0x5c => "numpad4",
+        0x5d => "numpad5",
+        0x5e => "numpad6",
+        0x5f => "numpad7",
+        0x60 => "numpad8",
+        0x61 => "numpad9",
+        0x62 => "numpad0",
+        0x63 => "numpaddot",
+        0x64 => "nonusbackslash",
+        0x65 => "application",
+        0x66 => "power",
+        0x67 => "numpadequal",
+        _ => return None,
+    })
+}
+
+pub fn media_name(usage: u16) -> Option<&'static str> {
+    Some(match usage {
+        0xcd => "play",
+        0xe2 => "mute",
+        0xe9 => "volumeup",
+        0xea => "volumedown",
+        0xb5 => "next",
+        0xb6 => "prev",
+        0xb7 => "stop",
+        0x6f => "brightnessup",
+        0x70 => "brightnessdown",
+        0x192 => "calculator",
+        0x19e => "screenlock",
+        0x182 => "favorites",
+        0x223 => "webpagehome",
+        0x224 => "webpageback",
+        0x225 => "webpageforward",
+        _ => return None,
+    })
+}
