@@ -1,8 +1,10 @@
+use serde::Serialize;
 use std::collections::HashSet;
 
 use super::model::*;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ValidationError {
     pub path: String,
     pub message: String,

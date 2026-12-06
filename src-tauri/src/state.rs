@@ -1,0 +1,53 @@
+use anyhow::{anyhow, Result};
+use parking_lot::Mutex;
+
+use macropad_core::config::{AppPaths, ConfigStore, LoadedConfig};
+use macropad_core::usb::find_device;
+
+use crate::dto::DeviceStatusDto;
+
+pub struct AppState {
+    pub store: ConfigStore,
+    pub loaded: Mutex<LoadedConfig>,
+    pub device: Mutex<DeviceStatusDto>,
+}
+
+impl AppState {
+    pub fn new() -> Result<Self> {
+        let root = dirs::data_dir()
+            .ok_or_else(|| anyhow!("не найдена папка данных пользователя"))?
+            .join("MacroPadStudio");
+        let store = ConfigStore::new(AppPaths::from_root(root));
+        let loaded = store.load()?;
+        let device = detect_status();
+
+        Ok(Self {
+            store,
+            loaded: Mutex::new(loaded),
+            device: Mutex::new(device),
+        })
+    }
+
+    pub fn detect_status(&self) -> DeviceStatusDto {
+        detect_status()
+    }
+}
+
+pub fn detect_status() -> DeviceStatusDto {
+    match find_device() {
+        Ok(Some(info)) => DeviceStatusDto {
+            connected: true,
+            vendor_id: format!("{:04x}", info.vendor_id),
+            product_id: format!("{:04x}", info.product_id),
+            model: "6-1".into(),
+            layers: 1,
+            transport: "hidapi".into(),
+            can_read: false,
+            error: None,
+        },
+        Ok(None) => DeviceStatusDto::offline(Some(
+            "Макропад не найден. Подключите его по USB (лучше A-to-C).".into(),
+        )),
+        Err(error) => DeviceStatusDto::offline(Some(error.to_string())),
+    }
+}

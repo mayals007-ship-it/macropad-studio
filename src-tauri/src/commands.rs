@@ -1,0 +1,97 @@
+use tauri::State;
+
+use macropad_core::config::{validate, Config, LedConfig};
+use macropad_core::device::{read_snapshot, write_config};
+use macropad_core::protocol::encode_led;
+use macropad_core::usb::{write_all_checked, HidDevice};
+
+use crate::dto::{AppStateDto, DeviceStatusDto, SnapshotDto, WriteReportDto};
+use crate::state::AppState;
+
+#[tauri::command]
+pub fn get_state(state: State<'_, AppState>) -> AppStateDto {
+    let loaded = state.loaded.lock();
+    let validation = validate(&loaded.draft).err().unwrap_or_default();
+    let device = state.device.lock().clone();
+
+    AppStateDto {
+        dirty: loaded.draft != loaded.applied,
+        draft: loaded.draft.clone(),
+        applied: loaded.applied.clone(),
+        device,
+        validation,
+        readback: None,
+        backup_path: None,
+    }
+}
+
+#[tauri::command]
+pub fn save_draft(config: Config, state: State<'_, AppState>) -> Result<(), String> {
+    state.store.save_draft(&config).map_err(|error| error.to_string())?;
+    state.loaded.lock().draft = config;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn detect_device(state: State<'_, AppState>) -> DeviceStatusDto {
+    let status = state.detect_status();
+    *state.device.lock() = status.clone();
+    status
+}
+
+#[tauri::command]
+pub fn read_device(state: State<'_, AppState>) -> Result<Option<SnapshotDto>, String> {
+    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
+    let snapshot = read_snapshot(&mut device, 6, 1).map_err(|error| error.to_string())?;
+
+    if snapshot.is_some() {
+        state.device.lock().can_read = true;
+    }
+
+    Ok(snapshot.map(SnapshotDto::from))
+}
+
+#[tauri::command]
+pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String> {
+    let draft = { state.loaded.lock().draft.clone() };
+
+    if let Err(errors) = validate(&draft) {
+        let message = errors
+            .iter()
+            .map(|error| format!("{}: {}", error.path, error.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(format!("Исправьте ошибки конфигурации: {message}"));
+    }
+
+    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
+    let stats = write_config(&mut device, &draft).map_err(|error| error.to_string())?;
+    drop(device);
+
+    state
+        .store
+        .commit(&draft)
+        .map_err(|error| error.to_string())?;
+    state.loaded.lock().applied = draft;
+    state.device.lock().connected = true;
+
+    Ok(WriteReportDto {
+        bindings: stats.bindings,
+        packets: stats.packets,
+        verified: None,
+        backup_path: None,
+    })
+}
+
+#[tauri::command]
+pub fn test_led(mode: String, color: String) -> Result<(), String> {
+    let packets =
+        encode_led(1, &LedConfig { mode, color }).map_err(|error| error.to_string())?;
+    let mut device = HidDevice::open().map_err(|error| error.to_string())?;
+    write_all_checked(&mut device, &packets).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn test_script(_id: String) -> Result<(), String> {
+    Err("Запуск сценариев появится в следующем обновлении".into())
+}
