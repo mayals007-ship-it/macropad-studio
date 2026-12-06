@@ -1,6 +1,6 @@
 import { invoke } from "../api.js";
 import { comboLabel, esc } from "../format.js";
-import { captureNextKey } from "../keymap.js";
+import { keyOptionsHtml, modifierButtons } from "../keylist.js";
 import { flushSave, scheduleSave } from "../persistence.js";
 import { currentScript, state, update } from "../state.js";
 import { showConfirm } from "./modal.js";
@@ -40,9 +40,6 @@ function stepWord(count) {
   if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return "шага";
   return "шагов";
 }
-
-let hotkeyRecording = null;
-let cancelHotkey = null;
 
 function stepMeta(type) {
   return STEP_TYPES.find((step) => step.id === type) ?? STEP_TYPES[0];
@@ -121,28 +118,22 @@ function delayField(step, index) {
   `;
 }
 
-function hotkeyField(step, script, index) {
-  const recording = hotkeyRecording?.scriptId === script.id && hotkeyRecording?.index === index;
-  if (recording) {
-    return `
-      <div class="field">
-        <span class="field-label">Комбинация</span>
-        <div class="record-box is-recording">
-          <span class="record-pulse"></span>
-          <span class="record-text">Нажмите клавишу…</span>
-          <button class="link-btn" type="button" data-action="cancel-hotkey">Отмена</button>
-        </div>
-      </div>
-    `;
-  }
+function hotkeyField(step, index) {
   return `
     <div class="field">
-      <span class="field-label">Комбинация</span>
-      <div class="record-row">
-        <div class="record-key">${esc(comboLabel(step.key, step.modifiers))}</div>
-        <button class="btn btn-ghost btn-sm" type="button" data-action="record-hotkey" data-step-index="${index}">Записать</button>
-      </div>
+      <span class="field-label">Модификаторы</span>
+      <div class="mod-row">${modifierButtons(
+        step.modifiers ?? [],
+        "data-step-mod",
+        `data-step-index="${index}"`,
+      )}</div>
     </div>
+    <label class="field">
+      <span class="field-label">Клавиша</span>
+      <select class="select-input" data-step-index="${index}" data-step-field="key">
+        ${keyOptionsHtml(step.key)}
+      </select>
+    </label>
   `;
 }
 
@@ -194,7 +185,7 @@ function renderStepFields(step, script, index) {
       `;
       break;
     case "hotkey":
-      fields = hotkeyField(step, script, index);
+      fields = hotkeyField(step, index);
       break;
     case "type_text":
       fields = `
@@ -529,34 +520,6 @@ function stepAction(index, action) {
   scheduleSave();
 }
 
-function stopHotkeyRecord(rerender = true) {
-  if (cancelHotkey) {
-    cancelHotkey();
-    cancelHotkey = null;
-  }
-  hotkeyRecording = null;
-  if (rerender) update({ draft: state.draft });
-}
-
-function startHotkeyRecord(script, index) {
-  stopHotkeyRecord(false);
-  hotkeyRecording = { scriptId: script.id, index };
-  update({ draft: state.draft });
-
-  cancelHotkey = captureNextKey(({ key, modifiers }) => {
-    const target = state.draft.scripts.find((item) => item.id === hotkeyRecording?.scriptId);
-    const step = target?.steps[hotkeyRecording.index];
-    if (step && step.type === "hotkey") {
-      step.key = key;
-      step.modifiers = modifiers;
-    }
-    hotkeyRecording = null;
-    cancelHotkey = null;
-    update({ draft: state.draft });
-    scheduleSave();
-  });
-}
-
 function updateStepField(element) {
   const script = currentScript();
   const index = Number(element.dataset.stepIndex);
@@ -600,7 +563,6 @@ export function attachScripts(root) {
 
   root.querySelectorAll("[data-script-id]").forEach((element) => {
     element.addEventListener("click", () => {
-      stopHotkeyRecord(false);
       update({ selectedScriptId: element.dataset.scriptId });
     });
   });
@@ -688,12 +650,23 @@ export function attachScripts(root) {
     stepAction(Number(element.dataset.stepIndex), element.dataset.stepAction);
   });
 
-  bindScopedButton(root, '[data-action="record-hotkey"]', (element) => {
-    const script = currentScript();
-    if (script) startHotkeyRecord(script, Number(element.dataset.stepIndex));
+  root.querySelectorAll("[data-step-mod]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const script = currentScript();
+      if (!script) return;
+      const step = script.steps[Number(button.dataset.stepIndex)];
+      if (!step || step.type !== "hotkey") return;
+      const modifiers = new Set(step.modifiers ?? []);
+      if (modifiers.has(button.dataset.stepMod)) {
+        modifiers.delete(button.dataset.stepMod);
+      } else {
+        modifiers.add(button.dataset.stepMod);
+      }
+      step.modifiers = [...modifiers];
+      update({ draft: state.draft });
+      scheduleSave();
+    });
   });
-
-  root.querySelector('[data-action="cancel-hotkey"]')?.addEventListener("click", () => stopHotkeyRecord());
 
   root.querySelectorAll("[data-step-field]").forEach((element) => {
     if (element.tagName === "SELECT" || element.type === "checkbox") {

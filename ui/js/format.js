@@ -110,7 +110,7 @@ export function formatAction(value) {
       const count = action.chords?.length ?? 0;
       const first = action.chords?.[0];
       const suffix = count === 1 && first ? ` · ${comboLabel(first.key, first.modifiers)}` : "";
-      return `${count} нажатий${suffix}`;
+      return `${count} ${pressWord(count)}${suffix}`;
     }
     case "media":
       return MEDIA_LABELS[String(action.key).toLowerCase()] ?? `Медиа: ${action.key}`;
@@ -136,4 +136,12 @@ export function controlSummary(control) {
 export function isNative(control) {
   const binding = control?.binding ?? control;
   return binding?.kind === "native";
+}
+
+function pressWord(count) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "нажатие";
+  if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return "нажатия";
+  return "нажатий";
 }

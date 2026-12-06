@@ -1,6 +1,6 @@
 import { currentControl, currentLayer, state, update } from "../state.js";
 import { comboLabel, esc, formatAction } from "../format.js";
-import { captureNextKey } from "../keymap.js";
+import { keyOptionsHtml, modifierButtons } from "../keylist.js";
 import { scheduleSave } from "../persistence.js";
 
 const TYPES = [
@@ -26,11 +26,13 @@ const MEDIA = [
   ["screenlock", "Блокировка"],
 ];
 
-let recording = null;
-let cancelRecord = null;
+let sequenceDraft = { controlId: null, key: "a", modifiers: [] };
 
-function findControl(id) {
-  return currentLayer()?.controls?.find((control) => control.id === id) ?? null;
+function ensureSequenceDraft(control) {
+  if (sequenceDraft.controlId !== control.id) {
+    sequenceDraft = { controlId: control.id, key: "a", modifiers: [] };
+  }
+  return sequenceDraft;
 }
 
 function actionOf(control) {
@@ -86,57 +88,6 @@ function switchType(type) {
   scheduleSave();
 }
 
-function stopRecording(rerender = true) {
-  if (cancelRecord) {
-    cancelRecord();
-    cancelRecord = null;
-  }
-  recording = null;
-  if (rerender) update({ draft: state.draft });
-}
-
-function startRecording(kind, controlId) {
-  stopRecording(false);
-  recording = { kind, controlId };
-  update({ draft: state.draft });
-
-  cancelRecord = captureNextKey(({ key, modifiers }) => {
-    const control = findControl(controlId);
-    if (!control) {
-      stopRecording();
-      return;
-    }
-
-    if (kind === "key") {
-      makeNative(control, { type: "key", key, modifiers });
-    } else if (kind === "sequence") {
-      const action = ensureSequence(control);
-      if (action.chords.length < 18) {
-        action.chords.push({ key, modifiers });
-      }
-    }
-
-    recording = null;
-    cancelRecord = null;
-    update({ draft: state.draft });
-    scheduleSave();
-  });
-}
-
-function isRecording(control, kind) {
-  return recording?.kind === kind && recording.controlId === control.id;
-}
-
-function recordBox() {
-  return `
-    <div class="record-box is-recording">
-      <span class="record-pulse"></span>
-      <span class="record-text">Нажмите клавишу…</span>
-      <button class="link-btn" type="button" data-action="cancel-record">Отмена</button>
-    </div>
-  `;
-}
-
 function renderTypeSwitcher(activeType) {
   return `
     <div class="segmented" role="group" aria-label="Тип действия">
@@ -152,21 +103,25 @@ function renderTypeSwitcher(activeType) {
 }
 
 function renderKeyBody(control, action) {
-  if (isRecording(control, "key")) return recordBox();
   return `
     <div class="field">
-      <span class="field-label">Комбинация</span>
-      <div class="record-row">
-        <div class="record-key">${esc(comboLabel(action.key, action.modifiers))}</div>
-        <button class="btn btn-ghost btn-sm" type="button" data-action="record-key">Записать</button>
-      </div>
-      <div class="field-hint">Нажмите «Записать» и введите сочетание. Поддерживаются Ctrl, Shift, Alt, Win и F1–F24.</div>
+      <span class="field-label">Модификаторы</span>
+      <div class="mod-row">${modifierButtons(action.modifiers ?? [], "data-key-mod")}</div>
+    </div>
+    <label class="field">
+      <span class="field-label">Клавиша</span>
+      <select class="select-input" data-key-select>${keyOptionsHtml(action.key)}</select>
+    </label>
+    <div class="field-hint">
+      Выберите модификаторы и одну клавишу вручную — комбинация обновляется сразу.
     </div>
   `;
 }
 
 function renderSequenceBody(control, action) {
   const chords = action.chords ?? [];
+  const draft = ensureSequenceDraft(control);
+
   return `
     <div class="field">
       <div class="field-head">
@@ -186,15 +141,20 @@ function renderSequenceBody(control, action) {
                 `,
               )
               .join("")}</div>`
-          : `<div class="field-hint">Пока нет нажатий. Добавьте первое.</div>`
+          : `<div class="field-hint">Пока нет нажатий. Выберите клавишу и добавьте первое.</div>`
       }
-      ${
-        isRecording(control, "sequence")
-          ? recordBox()
-          : `<button class="btn btn-ghost btn-block" type="button" data-action="add-chord" ${chords.length >= 18 ? "disabled" : ""}>
-               + Добавить нажатие
-             </button>`
-      }
+
+      <div class="manual-chord">
+        <span class="field-label">Добавить нажатие</span>
+        <div class="mod-row">${modifierButtons(draft.modifiers, "data-seq-mod")}</div>
+        <div class="manual-row">
+          <select class="select-input" data-seq-key>${keyOptionsHtml(draft.key)}</select>
+          <button class="btn btn-primary btn-sm" type="button" data-action="add-chord" ${chords.length >= 18 ? "disabled" : ""}>
+            + Добавить
+          </button>
+        </div>
+      </div>
+
       <label class="field field-inline">
         <span class="field-label">Задержка между шагами, мс</span>
         <input class="text-input input-number" type="number" min="0" max="6000" step="10"
@@ -402,17 +362,65 @@ export function attachInspector(root) {
     label.addEventListener("change", () => update({ draft: state.draft }));
   }
 
-  inspector.querySelector('[data-action="record-key"]')?.addEventListener("click", () => {
+  inspector.querySelectorAll("[data-key-mod]").forEach((button) => {
+    button.addEventListener("click", () => {
+      updateControl((control) => {
+        if (control.action?.type !== "key") return;
+        const modifiers = new Set(control.action.modifiers ?? []);
+        if (modifiers.has(button.dataset.keyMod)) {
+          modifiers.delete(button.dataset.keyMod);
+        } else {
+          modifiers.add(button.dataset.keyMod);
+        }
+        control.action.modifiers = [...modifiers];
+      });
+    });
+  });
+
+  inspector.querySelector("[data-key-select]")?.addEventListener("change", (event) => {
+    updateControl((control) => {
+      if (control.action?.type === "key") {
+        control.action.key = event.target.value;
+      }
+    });
+  });
+
+  inspector.querySelectorAll("[data-seq-mod]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const control = currentControl();
+      if (!control) return;
+      const draft = ensureSequenceDraft(control);
+      const modifiers = new Set(draft.modifiers);
+      if (modifiers.has(button.dataset.seqMod)) {
+        modifiers.delete(button.dataset.seqMod);
+      } else {
+        modifiers.add(button.dataset.seqMod);
+      }
+      draft.modifiers = [...modifiers];
+      update({ draft: state.draft });
+    });
+  });
+
+  inspector.querySelector("[data-seq-key]")?.addEventListener("change", (event) => {
     const control = currentControl();
-    if (control) startRecording("key", control.id);
+    if (!control) return;
+    ensureSequenceDraft(control).key = event.target.value;
+    update({ draft: state.draft });
   });
 
   inspector.querySelector('[data-action="add-chord"]')?.addEventListener("click", () => {
     const control = currentControl();
-    if (control) startRecording("sequence", control.id);
+    if (!control) return;
+    const action = ensureSequence(control);
+    if (action.chords.length >= 18) return;
+    const draft = ensureSequenceDraft(control);
+    action.chords.push({
+      key: draft.key,
+      modifiers: [...draft.modifiers],
+    });
+    update({ draft: state.draft });
+    scheduleSave();
   });
-
-  inspector.querySelector('[data-action="cancel-record"]')?.addEventListener("click", () => stopRecording());
 
   inspector.querySelectorAll("[data-chord-remove]").forEach((button) => {
     button.addEventListener("click", () => {
