@@ -1,0 +1,22 @@
+:root {
+  --bg: #0b0f14;
+  --surface: #111823;
+  --card: #151e2b;
+  --card-2: #101826;
+  --border: #223044;
+  --border-soft: rgba(148, 163, 184, 0.14);
+  --text: #e6edf7;
+  --muted: #8fa3bf;
+  --accent: #22d3ee;
+  --accent-2: #6366f1;
+  --success: #34d399;
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --font: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: "Cascadia Code", "Consolas", monospace;
+  --shadow-soft: 0 18px 50px rgba(0, 0, 0, 0.38);
+  --shadow-key: 0 6px 0 #9aa8b8, 0 10px 24px rgba(0, 0, 0, 0.35);
+}

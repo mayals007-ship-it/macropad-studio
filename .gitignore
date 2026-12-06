@@ -1,0 +1,6 @@
+target/
+.idea/
+*.log
+src-tauri/gen/
+src-tauri/target/
+.superpowers/

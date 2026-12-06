@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MacroPad Studio</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">◆</div>
+        <div class="brand-copy">
+          <div class="brand-name">MacroPad Studio</div>
+          <div class="brand-sub">6 кнопок · 1 энкодер</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="device-status">
+          <span class="status-dot"></span>
+          <span id="device-status-text">Поиск устройства…</span>
+        </div>
+        <button class="btn btn-ghost" id="btn-detect" type="button">Проверить</button>
+        <button class="btn btn-primary" id="btn-write" type="button" disabled>Записать</button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <nav class="sidebar" aria-label="Разделы">
+        <button class="nav-item is-active" data-screen="keys" type="button">
+          <span class="nav-icon" aria-hidden="true">⌨</span>
+          <span>Кнопки</span>
+        </button>
+        <button class="nav-item" data-screen="lighting" type="button">
+          <span class="nav-icon" aria-hidden="true">◐</span>
+          <span>Подсветка</span>
+        </button>
+        <button class="nav-item" data-screen="scripts" type="button">
+          <span class="nav-icon" aria-hidden="true">⚡</span>
+          <span>Сценарии</span>
+        </button>
+        <button class="nav-item" data-screen="device" type="button">
+          <span class="nav-icon" aria-hidden="true">◈</span>
+          <span>Устройство</span>
+        </button>
+        <button class="nav-item" data-screen="settings" type="button">
+          <span class="nav-icon" aria-hidden="true">⚙</span>
+          <span>Настройки</span>
+        </button>
+      </nav>
+
+      <main class="main" id="main">
+        <section class="hero-card">
+          <div class="hero-glow" aria-hidden="true"></div>
+          <div class="hero-content">
+            <div class="eyebrow">MacroPad Studio</div>
+            <h1 id="screen-title">Кнопки</h1>
+            <p id="screen-subtitle">Настройте, что делает каждая клавиша и энкодер.</p>
+          </div>
+          <div class="hero-orbit" aria-hidden="true">
+            <div class="orbit-key orbit-key-a"></div>
+            <div class="orbit-key orbit-key-b"></div>
+            <div class="orbit-key orbit-key-c"></div>
+          </div>
+        </section>
+
+        <section class="placeholder-card" id="placeholder-card">
+          <div class="placeholder-icon">◇</div>
+          <div>
+            <div class="placeholder-title">Рабочая область</div>
+            <div class="placeholder-text">Здесь появится карта макропада и настройки выбранного раздела.</div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="statusbar">
+      <span>MacroPad Studio 0.1.0</span>
+      <span class="statusbar-sep"></span>
+      <span id="agent-status">Агент остановлен</span>
+      <span class="statusbar-spacer"></span>
+      <span id="hint">Подключите макропад по USB</span>
+    </footer>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

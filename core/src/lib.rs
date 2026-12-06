@@ -1,0 +1,1 @@
+//! macropad-core: configuration, protocol and device access for CH57x pads.

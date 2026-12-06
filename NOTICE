@@ -1,0 +1,14 @@
+MacroPad Studio
+===============
+
+HID key code tables, media usage values and protocol test vectors are derived
+from ch57x-keyboard-tool (MIT License, Copyright (c) 2023 Mikhail Trishchenkov):
+https://github.com/kriomant/ch57x-keyboard-tool
+
+Protocol facts about readback (0xFA/0xFB), slot numbering and lighting were
+cross-checked against:
+- https://github.com/jvspier/macropad-rebind (docs/PROTOCOL.md)
+- https://github.com/renanborgez/sikai-macos-mini-keyboard-configurator (MIT)
+
+This project is unofficial and is not affiliated with SIKAI CASE, Trisat or
+the chip vendor. Use at your own risk.
