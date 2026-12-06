@@ -1,6 +1,8 @@
 mod commands;
 mod dto;
+mod executor;
 mod state;
+mod win;
 
 use tauri::Manager;
 
@@ -8,6 +10,7 @@ use state::AppState;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let state = AppState::new()
                 .map_err(|error| Box::<dyn std::error::Error>::from(error.to_string()))?;

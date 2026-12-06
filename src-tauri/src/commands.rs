@@ -1,11 +1,16 @@
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
 use tauri::State;
 
 use macropad_core::config::{validate, Config, LedConfig};
 use macropad_core::device::{read_snapshot, write_config};
 use macropad_core::protocol::encode_led;
+use macropad_core::script::{Runner, StdSleeper};
 use macropad_core::usb::{write_all_checked, HidDevice};
 
 use crate::dto::{AppStateDto, DeviceStatusDto, SnapshotDto, WriteReportDto};
+use crate::executor::TauriExecutor;
 use crate::state::AppState;
 
 #[tauri::command]
@@ -92,6 +97,35 @@ pub fn test_led(mode: String, color: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn test_script(_id: String) -> Result<(), String> {
-    Err("Запуск сценариев появится в следующем обновлении".into())
+pub fn test_script(
+    id: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let script = {
+        state
+            .loaded
+            .lock()
+            .draft
+            .scripts
+            .iter()
+            .find(|script| script.id == id)
+            .cloned()
+            .ok_or_else(|| "Сценарий не найден".to_string())?
+    };
+
+    let script_id = script.id.clone();
+    let runner = Runner::new(
+        Box::new(TauriExecutor::new(app)),
+        Box::new(StdSleeper),
+        Arc::new(AtomicBool::new(false)),
+    );
+
+    std::thread::spawn(move || {
+        if let Err(error) = runner.run(&script) {
+            eprintln!("script {script_id} failed: {error}");
+        }
+    });
+
+    Ok(())
 }
