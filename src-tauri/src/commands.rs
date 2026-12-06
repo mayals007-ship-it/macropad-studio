@@ -10,6 +10,7 @@ use macropad_core::script::{Runner, StdSleeper};
 use macropad_core::trigger::allocate_triggers;
 use macropad_core::usb::{write_all_checked, HidDevice};
 
+use crate::agent::autostart;
 use crate::dto::{AppStateDto, DeviceStatusDto, SnapshotDto, WriteReportDto};
 use crate::executor::TauriExecutor;
 use crate::state::AppState;
@@ -144,5 +145,34 @@ pub fn test_script(
         }
     });
 
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    autostart::set_autostart(enabled)
+}
+
+#[tauri::command]
+pub fn get_autostart() -> bool {
+    autostart::is_autostart_enabled()
+}
+
+#[tauri::command]
+pub fn set_agent_paused(paused: bool, state: State<'_, AppState>) -> Result<bool, String> {
+    let guard = state.agent.lock();
+    let agent = guard
+        .as_ref()
+        .ok_or_else(|| "Агент не запущен".to_string())?;
+    agent.set_paused(paused);
+    Ok(paused)
+}
+
+#[tauri::command]
+pub fn stop_scripts(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state.agent.lock();
+    if let Some(agent) = guard.as_ref() {
+        agent.stop_all();
+    }
     Ok(())
 }

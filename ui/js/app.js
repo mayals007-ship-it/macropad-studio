@@ -3,6 +3,7 @@ import { isDirty, state, subscribe, update } from "./state.js";
 import { attachKeypad, renderKeypad } from "./components/keypad.js";
 import { attachLighting, renderLightingScreen } from "./components/lighting.js";
 import { attachScripts, renderScriptsScreen } from "./components/scripts.js";
+import { attachSettings, renderSettingsScreen } from "./components/settings.js";
 import { showToast } from "./components/toasts.js";
 import { flushSave } from "./persistence.js";
 import { esc } from "./format.js";
@@ -56,6 +57,8 @@ function render() {
     renderLighting();
   } else if (state.screen === "scripts") {
     renderScripts();
+  } else if (state.screen === "settings") {
+    renderSettings();
   } else {
     renderPlaceholder(screen);
   }
@@ -125,6 +128,11 @@ function renderScripts() {
   attachScripts(main);
 }
 
+function renderSettings() {
+  main.innerHTML = renderSettingsScreen();
+  attachSettings(main);
+}
+
 function renderPlaceholder(screen) {
   main.innerHTML = `
     <section class="screen-head">
@@ -163,7 +171,7 @@ function renderChrome() {
     hint.textContent = "Ctrl+Enter — записать";
   }
 
-  agentStatus.textContent = "Агент остановлен";
+  agentStatus.textContent = "Агент работает";
 }
 
 async function detect() {

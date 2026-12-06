@@ -31,12 +31,18 @@ enum AgentCommand {
 
 pub struct HotkeyAgent {
     tx: Sender<AgentCommand>,
+    paused: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl HotkeyAgent {
     pub fn start(app: AppHandle) -> Result<Self, String> {
         let map: Arc<Mutex<HashMap<u32, String>>> = Arc::new(Mutex::new(HashMap::new()));
         let listener_map = map.clone();
+        let paused = Arc::new(AtomicBool::new(false));
+        let listener_paused = paused.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let listener_cancel = cancel.clone();
 
         std::thread::spawn(move || {
             let receiver = GlobalHotKeyEvent::receiver();
@@ -44,9 +50,12 @@ impl HotkeyAgent {
                 if !matches!(event.state, HotKeyState::Pressed) {
                     continue;
                 }
+                if listener_paused.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
                 let script_id = listener_map.lock().get(&event.id).cloned();
                 if let Some(script_id) = script_id {
-                    run_script(&app, &script_id);
+                    run_script(&app, &script_id, listener_cancel.clone());
                 }
             }
         });
@@ -130,10 +139,20 @@ impl HotkeyAgent {
         });
 
         match ready_rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(Ok(())) => Ok(Self { tx }),
+            Ok(Ok(())) => Ok(Self { tx, paused, cancel }),
             Ok(Err(error)) => Err(error),
             Err(error) => Err(format!("агент не запустился: {error}")),
         }
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused
+            .store(paused, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn stop_all(&self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn reload(&self, config: &Config) -> Vec<String> {
@@ -195,7 +214,7 @@ fn parse_hotkey(trigger: &str) -> Result<(Modifiers, Code), String> {
     Ok((modifiers, code))
 }
 
-fn run_script(app: &AppHandle, script_id: &str) {
+fn run_script(app: &AppHandle, script_id: &str, cancel: Arc<AtomicBool>) {
     let state = app.state::<AppState>();
     let script = state
         .loaded
@@ -211,12 +230,13 @@ fn run_script(app: &AppHandle, script_id: &str) {
         return;
     };
 
+    cancel.store(false, std::sync::atomic::Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
         let runner = Runner::new(
             Box::new(TauriExecutor::new(app)),
             Box::new(StdSleeper),
-            Arc::new(AtomicBool::new(false)),
+            cancel,
         );
         if let Err(error) = runner.run(&script) {
             eprintln!("agent: script {} failed: {error}", script.id);

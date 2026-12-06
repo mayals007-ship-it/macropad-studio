@@ -34,6 +34,10 @@ impl AppState {
     pub fn detect_status(&self) -> DeviceStatusDto {
         detect_status()
     }
+
+    pub fn close_to_tray(&self) -> bool {
+        self.loaded.lock().draft.settings.close_to_tray
+    }
 }
 
 pub fn detect_status() -> DeviceStatusDto {

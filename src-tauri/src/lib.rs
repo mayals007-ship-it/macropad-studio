@@ -2,16 +2,28 @@ mod agent;
 mod commands;
 mod dto;
 mod executor;
+mod logging;
 mod state;
 mod win;
 
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
 
 use agent::HotkeyAgent;
 use state::AppState;
 
 pub fn run() {
+    if let Some(data) = dirs::data_dir() {
+        logging::init(&data.join("MacroPadStudio"));
+    }
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let state = AppState::new()
@@ -30,7 +42,20 @@ pub fn run() {
                 Err(error) => eprintln!("agent: {error}"),
             }
 
+            if let Err(error) = agent::tray::build(app.handle()) {
+                eprintln!("tray: {error}");
+            }
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if app.state::<AppState>().close_to_tray() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -40,6 +65,10 @@ pub fn run() {
             commands::write_device,
             commands::test_led,
             commands::test_script,
+            commands::set_autostart,
+            commands::get_autostart,
+            commands::set_agent_paused,
+            commands::stop_scripts,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
