@@ -332,6 +332,26 @@ document.querySelectorAll(".nav-item").forEach((item) => {
   });
 });
 
+const appWindow =
+  window.__TAURI__?.window?.getCurrentWindow?.() ??
+  window.__TAURI__?.window?.getCurrent?.() ??
+  null;
+
+document.querySelectorAll("[data-window-action]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (!appWindow) return;
+    const action = button.dataset.windowAction;
+    if (action === "minimize") appWindow.minimize?.().catch(() => {});
+    if (action === "maximize") appWindow.toggleMaximize?.().catch(() => {});
+    if (action === "close") appWindow.close?.().catch(() => {});
+  });
+});
+
+document.querySelector(".topbar")?.addEventListener("dblclick", (event) => {
+  if (event.target.closest("button")) return;
+  appWindow?.toggleMaximize?.().catch(() => {});
+});
+
 detectButton.addEventListener("click", detect);
 writeButton.addEventListener("click", writeToDevice);
 window.addEventListener("validation-changed", renderChrome);

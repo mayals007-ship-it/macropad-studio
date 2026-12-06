@@ -41,8 +41,8 @@ button, input, select {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  padding: 18px 18px 12px;
-  gap: 14px;
+  padding: 0;
+  gap: 0;
 }
 
 /* Top bar */
@@ -50,14 +50,16 @@ button, input, select {
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 18px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-lg);
+  padding: 10px 18px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
   background: linear-gradient(180deg, rgba(21, 30, 43, 0.86), rgba(13, 20, 32, 0.72));
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   backdrop-filter: blur(18px);
+  user-select: none;
 }
 
 .brand {
@@ -96,6 +98,41 @@ button, input, select {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-left: auto;
+}
+
+.window-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+}
+
+.win-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.win-btn:hover {
+  color: var(--text);
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.win-btn.win-close:hover {
+  color: #fecaca;
+  background: rgba(248, 113, 113, 0.2);
 }
 
 .status-pill {
@@ -188,6 +225,7 @@ button, input, select {
   gap: 14px;
   min-height: 0;
   flex: 1;
+  padding: 14px 14px 0;
 }
 
 .sidebar {
@@ -398,7 +436,7 @@ button, input, select {
   align-items: center;
   gap: 10px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 20px 8px;
   color: var(--muted);
   font-size: 11.5px;
   letter-spacing: 0.2px;
