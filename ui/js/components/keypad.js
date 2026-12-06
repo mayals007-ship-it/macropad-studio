@@ -39,6 +39,19 @@ function knobAction(control, icon, label) {
   `;
 }
 
+function knobPress(control) {
+  if (!control) return "";
+  const selected = state.selectedId === control.id ? " is-selected" : "";
+  return `
+    <button class="knob-action knob-action-press${selected}" type="button" data-control-id="${esc(control.id)}"
+            title="Нажатие энкодера: ${esc(formatAction(control))}">
+      <span class="knob-action-icon">●</span>
+      <span class="knob-action-label">Нажатие</span>
+      <span class="knob-action-value">${esc(formatAction(control))}</span>
+    </button>
+  `;
+}
+
 function renderKnob(layer) {
   const press = controlById(layer, "knob-press");
   const ccw = controlById(layer, "knob-ccw");
@@ -57,6 +70,7 @@ function renderKnob(layer) {
         <strong>${esc(press?.label ?? "Энкодер")}</strong>
         <span>${esc(formatAction(press))}</span>
       </div>
+      ${knobPress(press)}
       <div class="knob-actions">
         ${knobAction(ccw, "⟲", "Влево")}
         ${knobAction(cw, "⟳", "Вправо")}
