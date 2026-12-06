@@ -5,7 +5,7 @@ import { scheduleSave } from "../persistence.js";
 
 const TYPES = [
   { id: "key", label: "Клавиша" },
-  { id: "sequence", label: "Последовательность" },
+  { id: "sequence", label: "Нажатия" },
   { id: "media", label: "Медиа" },
   { id: "mouse", label: "Мышь" },
   { id: "none", label: "Ничего" },
