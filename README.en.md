@@ -13,6 +13,7 @@ A modern Windows desktop app for the **`1189:8840`** macropad — 6 keys + 1 enc
 - Per-device LED modes and colors that the firmware actually supports.
 - Scripts can launch apps, open URLs, run commands, send hotkeys, type Unicode text, add delays, move/click/scroll the mouse, control media, show notifications, and focus windows.
 - **Hybrid runtime:** simple actions live in the pad and work without the app; rich scripts run from the tray agent.
+- **No background HID polling:** the main keyboard is untouched until you explicitly press Check, Read, or Write.
 - Reads the current configuration, backs it up before writing, and verifies the written content afterwards.
 - Dark and light themes, a custom window title bar, tray, autostart, and single-instance behavior.
 - Local JSON profiles. No telemetry.

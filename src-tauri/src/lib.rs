@@ -6,9 +6,7 @@ mod logging;
 mod state;
 mod win;
 
-use tauri::{Emitter, Manager, WindowEvent};
-
-use macropad_core::usb::find_device;
+use tauri::{Manager, WindowEvent};
 
 use agent::HotkeyAgent;
 use state::AppState;
@@ -55,22 +53,6 @@ pub fn run() {
                     let _ = window.show();
                 }
             }
-
-            let app_handle = app.handle().clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                let present = find_device().ok().flatten().is_some();
-                let state = app_handle.state::<AppState>();
-                let mut device = state.device.lock();
-                if !present && device.connected {
-                    device.connected = false;
-                    device.can_read = false;
-                    device.error = Some("Макропад отключён".into());
-                    let dto = device.clone();
-                    drop(device);
-                    let _ = app_handle.emit("device-status", dto);
-                }
-            });
 
             Ok(())
         })
