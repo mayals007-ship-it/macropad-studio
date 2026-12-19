@@ -102,6 +102,54 @@ fn trigger_bindings_include_control_id() {
     );
 }
 
+fn virtual_config() -> Config {
+    let mut config = default_config();
+    let mut second = config.layers[0].clone();
+    second.id = "layer-2".into();
+    second.name = "Слой 2".into();
+    config.layers.push(second);
+    config
+}
+
+#[test]
+fn virtual_layers_register_one_fixed_trigger_per_control() {
+    let bindings = agent_bindings(&virtual_config());
+    assert_eq!(bindings.len(), 9);
+    assert_eq!(bindings[0].trigger, "rctrl-ralt-rshift-f13");
+    assert_eq!(
+        bindings[0].target,
+        AgentTarget::Control {
+            control_id: "btn-1".into()
+        }
+    );
+    assert_eq!(bindings[8].trigger, "rctrl-ralt-rshift-f21");
+    assert!(!bindings[0].is_rotation);
+    assert!(bindings[6].is_rotation);
+    assert!(bindings[8].is_rotation);
+}
+
+#[test]
+fn allocate_triggers_is_noop_for_virtual_layers() {
+    let mut config = virtual_config();
+    for layer in &mut config.layers {
+        for control in &mut layer.controls {
+            control.binding = Binding::Script {
+                script_id: "a".into(),
+                trigger: None,
+            };
+        }
+    }
+    allocate_triggers(&mut config).unwrap();
+    for layer in &config.layers {
+        for control in &layer.controls {
+            match &control.binding {
+                Binding::Script { trigger, .. } => assert!(trigger.is_none()),
+                other => panic!("unexpected binding: {other:?}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn rotation_throttle_is_eighty_milliseconds() {
     let now = std::time::Instant::now();

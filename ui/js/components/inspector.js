@@ -1,5 +1,5 @@
 import { currentControl, currentLayer, state, update } from "../state.js";
-import { comboLabel, esc, formatAction } from "../format.js";
+import { comboLabel, controlTrigger, esc, formatAction } from "../format.js";
 import { keyOptionsHtml, modifierButtons } from "../keylist.js";
 import { scheduleSave } from "../persistence.js";
 
@@ -10,6 +10,7 @@ const TYPES = [
   { id: "mouse", label: "Мышь" },
   { id: "none", label: "Ничего" },
   { id: "script", label: "Сценарий" },
+  { id: "layer", label: "Слой" },
 ];
 
 const MEDIA = [
@@ -79,6 +80,12 @@ function switchType(type) {
     control.scriptId = control.scriptId || state.draft.scripts?.[0]?.id || "";
     control.trigger = control.trigger ?? null;
     delete control.action;
+  } else if (type === "layer") {
+    if (control.kind === "layer_switch") return;
+    control.kind = "layer_switch";
+    control.action = { type: "next" };
+    delete control.scriptId;
+    delete control.trigger;
   } else {
     if (control.kind === "native" && control.action?.type === type) return;
     makeNative(control, defaultAction(type));
@@ -88,16 +95,18 @@ function switchType(type) {
   scheduleSave();
 }
 
-function renderTypeSwitcher(activeType) {
+function renderTypeSwitcher(activeType, showLayer) {
   return `
     <div class="segmented" role="group" aria-label="Тип действия">
-      ${TYPES.map(
-        (type) => `
+      ${TYPES.filter((type) => type.id !== "layer" || showLayer)
+        .map(
+          (type) => `
           <button class="seg-btn${type.id === activeType ? " is-active" : ""}" type="button" data-action-type="${type.id}">
             ${type.label}
           </button>
         `,
-      ).join("")}
+        )
+        .join("")}
     </div>
   `;
 }
@@ -253,6 +262,8 @@ function renderMouseBody(action) {
 
 function renderScriptBody(control) {
   const scripts = state.draft.scripts ?? [];
+  const virtual = (state.draft.layers?.length ?? 0) > 1;
+  const trigger = virtual ? controlTrigger(control.id) : control.trigger;
   if (!scripts.length) {
     return `
       <div class="hint-warn">
@@ -275,13 +286,44 @@ function renderScriptBody(control) {
     </label>
     <div class="badge-row">
       <span class="badge badge-agent">нужен агент</span>
-      <span class="badge">${control.trigger ? esc(control.trigger) : "триггер будет назначен при записи"}</span>
+      <span class="badge">${trigger ? esc(trigger) : "триггер будет назначен при записи"}</span>
+    </div>
+  `;
+}
+
+function renderLayerSwitchBody(control) {
+  const layers = state.draft.layers ?? [];
+  const action = control?.action ?? { type: "next" };
+  return `
+    <label class="field">
+      <span class="field-label">Переключение слоя</span>
+      <select class="select-input" data-layer-action>
+        <option value="next"${action.type === "next" ? " selected" : ""}>Следующий слой</option>
+        <option value="prev"${action.type === "prev" ? " selected" : ""}>Предыдущий слой</option>
+        ${layers
+          .map(
+            (layer, index) => `
+              <option value="set:${esc(layer.id)}"${action.type === "set" && action.layerId === layer.id ? " selected" : ""}>
+                Слой: ${esc(layer.name || `Слой ${index + 1}`)}
+              </option>
+            `,
+          )
+          .join("")}
+      </select>
+    </label>
+    <div class="badge-row">
+      <span class="badge badge-agent">нужен агент</span>
+      <span class="badge">${layers.length > 1 ? `слоёв: ${layers.length}` : "добавьте второй слой"}</span>
+    </div>
+    <div class="field-hint">
+      При нажатии агент переключит активный виртуальный слой. Подсветка макропада сменится на цвет выбранного слоя.
     </div>
   `;
 }
 
 function renderBody(control) {
   if (control.kind === "script") return renderScriptBody(control);
+  if (control.kind === "layer_switch") return renderLayerSwitchBody(control);
   const action = actionOf(control);
   switch (action.type) {
     case "key":
@@ -305,7 +347,14 @@ export function renderInspector(layer) {
     return `<aside class="inspector"><div class="inspector-empty">Выберите контрол</div></aside>`;
   }
 
-  const activeType = control.kind === "script" ? "script" : actionOf(control).type;
+  const layers = state.draft.layers ?? [];
+  const virtual = layers.length > 1;
+  const activeType =
+    control.kind === "script"
+      ? "script"
+      : control.kind === "layer_switch"
+        ? "layer"
+        : actionOf(control).type;
 
   return `
     <aside class="inspector" id="inspector">
@@ -322,11 +371,16 @@ export function renderInspector(layer) {
         <input class="text-input" data-label maxlength="40" value="${esc(control.label)}">
       </label>
 
-      ${renderTypeSwitcher(activeType)}
+      ${renderTypeSwitcher(activeType, virtual || activeType === "layer")}
       <div class="inspector-body">${renderBody(control)}</div>
+      ${
+        virtual
+          ? `<div class="inspector-hint">Виртуальный слой: кнопки и энкодер отправляют служебные триггеры агенту, поэтому приложение должно быть запущено.</div>`
+          : ""
+      }
 
       <div class="inspector-footer">
-        <span class="inspector-summary">${esc(formatAction(control))}</span>
+        <span class="inspector-summary">${esc(formatAction(control, layers))}</span>
         <button class="btn btn-ghost btn-sm" type="button" data-action="reset">Сбросить</button>
       </div>
     </aside>
@@ -505,6 +559,22 @@ export function attachInspector(root) {
   inspector.querySelector("[data-script]")?.addEventListener("change", (event) => {
     updateControl((control) => {
       control.scriptId = event.target.value;
+    });
+  });
+
+  inspector.querySelector("[data-layer-action]")?.addEventListener("change", (event) => {
+    const value = event.target.value;
+    updateControl((control) => {
+      control.kind = "layer_switch";
+      delete control.scriptId;
+      delete control.trigger;
+      if (value === "next") {
+        control.action = { type: "next" };
+      } else if (value === "prev") {
+        control.action = { type: "prev" };
+      } else if (value.startsWith("set:")) {
+        control.action = { type: "set", layerId: value.slice(4) };
+      }
     });
   });
 

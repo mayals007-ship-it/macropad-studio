@@ -72,7 +72,8 @@ function renderSnapshot() {
           .join("")}
       </div>
       <div class="field-hint">
-        Слой 1 активен. Слои 2–3 сохраняются в прошивке, но у модели 6+1 нет кнопки переключения слоёв.
+        Аппаратный слой 1 активен всегда. Дополнительные слои в приложении — виртуальные: их переключает агент,
+        а в прошивку записываются служебные триггеры.
       </div>
     </section>
   `;
@@ -196,7 +197,7 @@ async function testLed() {
 function diagnostics() {
   const device = state.device;
   return [
-    `MacroPad Studio 0.1.0`,
+    `MacroPad Studio 0.2.0`,
     `device: ${device?.vendorId}:${device?.productId}`,
     `connected: ${device?.connected}`,
     `transport: ${device?.transport}`,

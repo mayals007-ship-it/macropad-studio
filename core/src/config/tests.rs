@@ -146,3 +146,98 @@ fn validation_rejects_duplicate_control_ids() {
     assert!(errors.iter().any(|error| error.message.contains("несколько раз")));
     assert!(errors.iter().any(|error| error.message.contains("не хватает")));
 }
+
+fn virtual_config() -> Config {
+    let mut config = default_config();
+    let mut second = config.layers[0].clone();
+    second.id = "layer-2".into();
+    second.name = "Слой 2".into();
+    second.controls[0].binding = Binding::Native {
+        action: NativeAction::Key {
+            key: "v".into(),
+            modifiers: vec!["ctrl".into()],
+        },
+    };
+    config.layers.push(second);
+    config
+}
+
+#[test]
+fn virtual_layers_are_valid_on_single_layer_hardware() {
+    let config = virtual_config();
+    assert!(config.uses_virtual_layers());
+    assert_eq!(config.device.layers, 1);
+    assert!(validate(&config).is_ok());
+}
+
+#[test]
+fn validation_rejects_more_than_three_virtual_layers() {
+    let mut config = virtual_config();
+    let mut third = config.layers[0].clone();
+    third.id = "layer-3".into();
+    third.name = "Слой 3".into();
+    config.layers.push(third);
+    let mut fourth = config.layers[0].clone();
+    fourth.id = "layer-4".into();
+    fourth.name = "Слой 4".into();
+    config.layers.push(fourth);
+    let errors = validate(&config).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|error| error.path == "layers" && error.message.contains("от 1 до 3")));
+}
+
+#[test]
+fn layer_switch_requires_virtual_layers() {
+    let mut config = default_config();
+    config.layers[0].controls[0].binding = Binding::LayerSwitch {
+        action: LayerSwitchAction::Next,
+    };
+    let errors = validate(&config).unwrap_err();
+    assert!(errors
+        .iter()
+        .any(|error| error.path.contains("controls[0]") && error.message.contains("2–3")));
+}
+
+#[test]
+fn layer_switch_set_requires_existing_layer() {
+    let mut config = virtual_config();
+    config.layers[1].controls[0].binding = Binding::LayerSwitch {
+        action: LayerSwitchAction::Set {
+            layer_id: "layer-2".into(),
+        },
+    };
+    assert!(validate(&config).is_ok());
+
+    config.layers[1].controls[0].binding = Binding::LayerSwitch {
+        action: LayerSwitchAction::Set {
+            layer_id: "layer-9".into(),
+        },
+    };
+    let errors = validate(&config).unwrap_err();
+    assert!(errors.iter().any(|error| error.message.contains("layer-9")));
+}
+
+#[test]
+fn layer_switch_action_resolves_next_prev_and_set() {
+    let config = virtual_config();
+    let layers = &config.layers;
+    assert_eq!(LayerSwitchAction::Next.target_index(0, layers), Some(1));
+    assert_eq!(LayerSwitchAction::Next.target_index(1, layers), Some(0));
+    assert_eq!(LayerSwitchAction::Prev.target_index(0, layers), Some(1));
+    assert_eq!(LayerSwitchAction::Prev.target_index(1, layers), Some(0));
+    assert_eq!(
+        LayerSwitchAction::Set {
+            layer_id: "layer-2".into()
+        }
+        .target_index(0, layers),
+        Some(1)
+    );
+    assert_eq!(
+        LayerSwitchAction::Set {
+            layer_id: "missing".into()
+        }
+        .target_index(0, layers),
+        None
+    );
+}

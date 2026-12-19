@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::State;
@@ -26,6 +26,7 @@ pub fn get_state(state: State<'_, AppState>) -> AppStateDto {
         draft: loaded.draft.clone(),
         applied: loaded.applied.clone(),
         device,
+        active_layer: state.active_layer.load(Ordering::SeqCst),
         validation,
         readback: state.readback.lock().clone(),
         backup_path: state.backup_path.lock().clone(),
@@ -85,7 +86,10 @@ pub fn read_device(state: State<'_, AppState>) -> Result<Option<SnapshotDto>, St
 }
 
 #[tauri::command]
-pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String> {
+pub fn write_device(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<WriteReportDto, String> {
     let mut draft = { state.loaded.lock().draft.clone() };
 
     allocate_triggers(&mut draft)
@@ -149,6 +153,7 @@ pub fn write_device(state: State<'_, AppState>) -> Result<WriteReportDto, String
         loaded.draft = draft.clone();
         loaded.applied = draft.clone();
     }
+    crate::agent::layers::reset(&app);
     state.device.lock().connected = true;
     state.device.lock().error = None;
     state.device.lock().can_read = readback.is_some();
@@ -274,6 +279,11 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn get_autostart() -> bool {
     autostart::is_autostart_enabled()
+}
+
+#[tauri::command]
+pub fn set_active_layer(index: usize, app: tauri::AppHandle) -> Result<usize, String> {
+    crate::agent::layers::activate(&app, index)
 }
 
 #[tauri::command]

@@ -7,6 +7,7 @@ export const state = {
   selectedScriptId: null,
   screen: "keys",
   layer: 0,
+  activeLayer: 0,
   busy: false,
   readback: null,
   backupPath: null,

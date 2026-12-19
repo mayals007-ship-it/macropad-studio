@@ -96,10 +96,41 @@ export function comboLabel(key, mods = []) {
   return [modsLabel(mods), keyLabel(key)].filter(Boolean).join(" + ");
 }
 
-export function formatAction(value) {
+const VIRTUAL_TRIGGER_KEYS = {
+  "btn-1": "f13",
+  "btn-2": "f14",
+  "btn-3": "f15",
+  "btn-4": "f16",
+  "btn-5": "f17",
+  "btn-6": "f18",
+  "knob-ccw": "f19",
+  "knob-press": "f20",
+  "knob-cw": "f21",
+};
+
+export function controlTrigger(controlId) {
+  const key = VIRTUAL_TRIGGER_KEYS[controlId];
+  return key ? `rctrl-ralt-rshift-${key}` : null;
+}
+
+function layerLabel(layerId, layers) {
+  const layer = layers?.find((item) => item.id === layerId);
+  if (layer?.name) return layer.name;
+  const match = /^layer-(\d+)$/.exec(String(layerId ?? ""));
+  return match ? `Слой ${match[1]}` : String(layerId ?? "—");
+}
+
+export function formatAction(value, layers) {
   const binding = value?.binding ?? value;
   if (!binding) return "Не настроено";
   if (binding.kind === "script") return "Сценарий";
+  if (binding.kind === "layer_switch") {
+    const action = binding.action;
+    if (action?.type === "next") return "Следующий слой";
+    if (action?.type === "prev") return "Предыдущий слой";
+    if (action?.type === "set") return `Слой: ${layerLabel(action.layerId, layers)}`;
+    return "Переключение слоя";
+  }
   const action = binding.action;
   if (!action) return "Не настроено";
 

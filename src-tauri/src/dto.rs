@@ -39,6 +39,7 @@ pub struct AppStateDto {
     pub applied: Config,
     pub dirty: bool,
     pub device: DeviceStatusDto,
+    pub active_layer: usize,
     pub validation: Vec<ValidationError>,
     pub readback: Option<SnapshotDto>,
     pub backup_path: Option<String>,

@@ -47,14 +47,22 @@ pub fn validate(config: &Config) -> Result<(), Vec<ValidationError>> {
             "поддерживается 1 или 3 слоя",
         );
     }
-    if config.device.model == "6-1" && config.device.layers != 1 {
-        push(
-            &mut errors,
-            "device.layers",
-            "модель 6-1 имеет один аппаратный слой",
-        );
-    }
-    if config.layers.len() != config.device.layers as usize {
+    if config.device.model == "6-1" {
+        if config.device.layers != 1 {
+            push(
+                &mut errors,
+                "device.layers",
+                "модель 6-1 имеет один аппаратный слой",
+            );
+        }
+        if config.layers.is_empty() || config.layers.len() > 3 {
+            push(
+                &mut errors,
+                "layers",
+                "поддерживается от 1 до 3 виртуальных слоёв",
+            );
+        }
+    } else if config.layers.len() != config.device.layers as usize {
         push(
             &mut errors,
             "layers",
@@ -66,6 +74,8 @@ pub fn validate(config: &Config) -> Result<(), Vec<ValidationError>> {
         );
     }
 
+    let virtual_layers = config.layers.len() > 1;
+    let layer_ids: HashSet<&str> = config.layers.iter().map(|layer| layer.id.as_str()).collect();
     let mut triggers = HashSet::new();
     let script_ids: HashSet<&str> = config.scripts.iter().map(|s| s.id.as_str()).collect();
 
@@ -127,18 +137,38 @@ pub fn validate(config: &Config) -> Result<(), Vec<ValidationError>> {
                             format!("сценарий {script_id} не найден"),
                         );
                     }
-                    if let Some(trigger) = trigger {
-                        if trigger.trim().is_empty() {
+                    if !virtual_layers {
+                        if let Some(trigger) = trigger {
+                            if trigger.trim().is_empty() {
+                                push(
+                                    &mut errors,
+                                    format!("{cpath}.trigger"),
+                                    "триггер не может быть пустым",
+                                );
+                            } else if !triggers.insert(trigger.to_ascii_lowercase()) {
+                                push(
+                                    &mut errors,
+                                    format!("{cpath}.trigger"),
+                                    format!("триггер {trigger} уже занят"),
+                                );
+                            }
+                        }
+                    }
+                }
+                Binding::LayerSwitch { action } => {
+                    if !virtual_layers {
+                        push(
+                            &mut errors,
+                            format!("{cpath}.action"),
+                            "переключение слоёв доступно при 2–3 слоях",
+                        );
+                    }
+                    if let LayerSwitchAction::Set { layer_id } = action {
+                        if !layer_ids.contains(layer_id.as_str()) {
                             push(
                                 &mut errors,
-                                format!("{cpath}.trigger"),
-                                "триггер не может быть пустым",
-                            );
-                        } else if !triggers.insert(trigger.to_ascii_lowercase()) {
-                            push(
-                                &mut errors,
-                                format!("{cpath}.trigger"),
-                                format!("триггер {trigger} уже занят"),
+                                format!("{cpath}.action.layerId"),
+                                format!("слой {layer_id} не найден"),
                             );
                         }
                     }

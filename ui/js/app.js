@@ -104,22 +104,118 @@ function renderKeys(screen) {
   main.querySelectorAll("[data-layer]").forEach((element) => {
     element.addEventListener("click", () => update({ layer: Number(element.dataset.layer) }));
   });
+  main.querySelector("[data-add-layer]")?.addEventListener("click", addLayer);
+  main.querySelector("[data-remove-layer]")?.addEventListener("click", removeLayer);
+  main.querySelector("[data-activate-layer]")?.addEventListener("click", activateLayer);
+  const layerName = main.querySelector("[data-layer-name]");
+  if (layerName) {
+    layerName.addEventListener("input", () => {
+      const layer = state.draft?.layers?.[state.layer];
+      if (!layer) return;
+      layer.name = layerName.value;
+      scheduleSave();
+    });
+    layerName.addEventListener("change", () => update({ draft: state.draft }));
+  }
 }
 
 function renderLayerTabs() {
   const layers = state.draft?.layers ?? [];
-  if (layers.length <= 1) {
-    return `<span class="layer-chip is-active">Слой 1</span>`;
-  }
-  return layers
+  const activeIndex = Math.min(state.activeLayer ?? 0, Math.max(layers.length - 1, 0));
+  const chips = layers
     .map(
       (layer, index) => `
-        <button class="layer-chip${index === state.layer ? " is-active" : ""}" type="button" data-layer="${index}">
-          ${esc(layer.name)}
+        <button class="layer-chip${index === state.layer ? " is-active" : ""}" type="button" data-layer="${index}"
+                title="${index === activeIndex && layers.length > 1 ? "Активный слой" : "Редактировать слой"}">
+          ${index === activeIndex && layers.length > 1 ? `<span class="layer-live-dot"></span>` : ""}
+          ${esc(layer.name || `Слой ${index + 1}`)}
         </button>
       `,
     )
     .join("");
+  const add =
+    layers.length < 3
+      ? `<button class="layer-chip layer-chip-add" type="button" data-add-layer title="Добавить виртуальный слой">+ Слой</button>`
+      : "";
+  const remove =
+    layers.length > 1 && state.layer > 0
+      ? `<button class="layer-chip layer-chip-remove" type="button" data-remove-layer title="Удалить текущий слой">− Слой</button>`
+      : "";
+  return chips + add + remove;
+}
+
+function addLayer() {
+  if (!state.draft) return;
+  const layers = state.draft.layers ?? (state.draft.layers = []);
+  if (layers.length >= 3) return;
+  const used = new Set(layers.map((layer) => layer.id));
+  let number = 1;
+  while (used.has(`layer-${number}`)) number += 1;
+  const source = layers[state.layer] ?? layers[0];
+  if (!source) return;
+
+  const clone = JSON.parse(JSON.stringify(source));
+  clone.id = `layer-${number}`;
+  clone.name = `Слой ${number}`;
+  for (const control of clone.controls ?? []) {
+    if (control.kind === "script") control.trigger = null;
+    if (
+      control.kind === "layer_switch" &&
+      control.action?.type === "set" &&
+      !layers.some((layer) => layer.id === control.action.layerId)
+    ) {
+      control.action = { type: "next" };
+    }
+  }
+  layers.push(clone);
+  update({ draft: state.draft, layer: layers.length - 1 });
+  scheduleSave();
+}
+
+async function removeLayer() {
+  if (!state.draft) return;
+  const layers = state.draft.layers ?? [];
+  if (layers.length <= 1 || state.layer <= 0) return;
+  const removed = layers[state.layer];
+  const ok = await showConfirm({
+    title: "Удалить слой?",
+    confirmText: "Удалить",
+    danger: true,
+    body: `<p>Слой «${esc(removed.name)}» будет удалён из черновика. Записанная в макропад конфигурация не изменится до нажатия «Записать».</p>`,
+  });
+  if (!ok) return;
+
+  layers.splice(state.layer, 1);
+  const stillVirtual = layers.length > 1;
+  for (const layer of layers) {
+    for (const control of layer.controls ?? []) {
+      if (control.kind !== "layer_switch") continue;
+      if (!stillVirtual) {
+        control.kind = "native";
+        control.action = { type: "none" };
+        delete control.scriptId;
+        delete control.trigger;
+      } else if (control.action?.type === "set" && control.action.layerId === removed.id) {
+        control.action = { type: "next" };
+      }
+    }
+  }
+  update({ draft: state.draft, layer: Math.max(0, Math.min(state.layer, layers.length - 1)) });
+  scheduleSave();
+}
+
+async function activateLayer() {
+  if (!state.draft) return;
+  if (state.layer >= (state.applied?.layers?.length ?? 1)) {
+    showToast("Сначала запишите конфигурацию в макропад", "error");
+    return;
+  }
+  try {
+    const index = await invoke("set_active_layer", { index: state.layer });
+    update({ activeLayer: index });
+  } catch (error) {
+    showToast(String(error), "error", 8000);
+  }
 }
 
 function renderLighting() {
@@ -235,10 +331,15 @@ async function writeToDevice() {
     return;
   }
 
-  const controls = state.draft.layers.reduce((sum, layer) => sum + layer.controls.length, 0);
-  const scriptBindings = state.draft.layers
+  const layers = state.draft.layers;
+  const virtual = layers.length > 1;
+  const controls = layers.reduce((sum, layer) => sum + layer.controls.length, 0);
+  const scriptBindings = layers
     .flatMap((layer) => layer.controls)
     .filter((control) => control.kind === "script").length;
+  const layerSwitches = layers
+    .flatMap((layer) => layer.controls)
+    .filter((control) => control.kind === "layer_switch").length;
   const commands = (state.draft.scripts ?? [])
     .flatMap((script) => script.steps)
     .filter((step) => step.type === "run_command" && step.command?.trim())
@@ -251,10 +352,19 @@ async function writeToDevice() {
     body: `
       <p>В макропад будет записано:</p>
       <ul>
-        <li><strong>${controls}</strong> назначений на <strong>${state.draft.layers.length}</strong> слое</li>
-        <li>подсветка: <strong>${esc(state.draft.layers[0]?.led?.mode ?? "—")}</strong> / <strong>${esc(state.draft.layers[0]?.led?.color ?? "—")}</strong></li>
-        <li><strong>${scriptBindings}</strong> привязок к сценариям</li>
+        ${
+          virtual
+            ? `<li><strong>9</strong> служебных триггеров на аппаратный слой + <strong>${layers.length}</strong> виртуальных слоя (<strong>${controls}</strong> назначений)</li>`
+            : `<li><strong>${controls}</strong> назначений на <strong>1</strong> слое</li>`
+        }
+        <li>подсветка слоя 1: <strong>${esc(layers[0]?.led?.mode ?? "—")}</strong> / <strong>${esc(layers[0]?.led?.color ?? "—")}</strong></li>
+        <li><strong>${scriptBindings}</strong> привязок к сценариям${layerSwitches ? `, <strong>${layerSwitches}</strong> переключателей слоёв` : ""}</li>
       </ul>
+      ${
+        virtual
+          ? `<div class="modal-warning">Виртуальные слои работают через агента: все 9 контролов будут отправлять служебные триггеры, а приложение должно быть запущено. Пока оно закрыто, кнопки макропада не будут выполнять действия виртуальных слоёв.</div>`
+          : ""
+      }
       ${
         commands.length
           ? `<div class="modal-warning">В сценариях есть команды, которые будут выполнены при запуске:<pre>${esc(commands.join("\n"))}</pre></div>`
@@ -276,6 +386,8 @@ async function writeToDevice() {
     update({
       draft: updatedDraft,
       applied: JSON.parse(JSON.stringify(updatedDraft)),
+      activeLayer: 0,
+      layer: Math.min(state.layer, updatedDraft.layers.length - 1),
       busy: false,
       validation: [],
       readback: report.readback ?? state.readback,
@@ -326,6 +438,7 @@ async function init() {
       draft: snapshot.draft,
       applied: snapshot.applied,
       device: snapshot.device,
+      activeLayer: snapshot.activeLayer ?? 0,
       validation: snapshot.validation ?? [],
       selectedId:
         snapshot.draft?.layers?.[0]?.controls?.[0]?.id ?? "btn-1",
@@ -342,6 +455,7 @@ async function init() {
     }
 
     listen("device-status", (event) => update({ device: event.payload })).catch(() => {});
+    listen("layer-changed", (event) => update({ activeLayer: event.payload?.index ?? 0 })).catch(() => {});
     listen("script-error", (event) => showToast(String(event.payload), "error", 10000)).catch(() => {});
   } catch (error) {
     renderFatal(String(error));

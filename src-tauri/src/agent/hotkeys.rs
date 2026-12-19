@@ -13,17 +13,33 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
 };
 
-use macropad_core::config::{Concurrency, Config};
+use macropad_core::config::{Binding, Concurrency, Config};
 use macropad_core::script::{concurrency_decision, Runner, StartDecision, StdSleeper};
-use macropad_core::trigger::{should_throttle, trigger_bindings_with_control};
+use macropad_core::trigger::{
+    agent_bindings, resolve_layer_switch, should_throttle, AgentTarget,
+};
 
-use crate::executor::TauriExecutor;
+use crate::agent::layers;
+use crate::executor::{execute_native_action, TauriExecutor};
 use crate::state::AppState;
 
 #[derive(Clone)]
-struct TriggerTarget {
-    script_id: String,
-    is_rotation: bool,
+enum TriggerTarget {
+    Script {
+        script_id: String,
+        is_rotation: bool,
+    },
+    /// A physical pad control routed through the active virtual layer. Knob
+    /// detents are not throttled so volume/scroll steps stay responsive.
+    Control {
+        control_id: String,
+    },
+}
+
+impl TriggerTarget {
+    fn is_rotation(&self) -> bool {
+        matches!(self, Self::Script { is_rotation: true, .. })
+    }
 }
 
 #[derive(Clone)]
@@ -79,7 +95,7 @@ impl HotkeyAgent {
                     continue;
                 };
 
-                if target.is_rotation {
+                if target.is_rotation() {
                     let mut last_fire = listener_runtime.last_fire.lock();
                     let now = Instant::now();
                     if should_throttle(last_fire.get(&event.id).copied(), now) {
@@ -88,7 +104,14 @@ impl HotkeyAgent {
                     last_fire.insert(event.id, now);
                 }
 
-                run_script(&app, &target.script_id, &listener_runtime);
+                match target {
+                    TriggerTarget::Script { script_id, .. } => {
+                        run_script(&app, &script_id, &listener_runtime)
+                    }
+                    TriggerTarget::Control { control_id, .. } => {
+                        run_control(&app, &control_id, &listener_runtime)
+                    }
+                }
             }
         });
 
@@ -141,23 +164,25 @@ impl HotkeyAgent {
                         manager_map.lock().clear();
 
                         let mut warnings = Vec::new();
-                        for (trigger, script_id, control_id) in
-                            trigger_bindings_with_control(&config)
-                        {
+                        for binding in agent_bindings(&config) {
+                            let trigger = binding.trigger.clone();
                             match parse_hotkey(&trigger) {
                                 Ok((modifiers, code)) => {
                                     let hotkey = HotKey::new(Some(modifiers), code);
                                     match manager.register(hotkey) {
                                         Ok(()) => {
-                                            let is_rotation = control_id.starts_with("knob-ccw")
-                                                || control_id.starts_with("knob-cw");
-                                            manager_map.lock().insert(
-                                                hotkey.id(),
-                                                TriggerTarget {
-                                                    script_id,
-                                                    is_rotation,
-                                                },
-                                            );
+                                            let target = match binding.target {
+                                                AgentTarget::Script { script_id } => {
+                                                    TriggerTarget::Script {
+                                                        script_id,
+                                                        is_rotation: binding.is_rotation,
+                                                    }
+                                                }
+                                                AgentTarget::Control { control_id } => {
+                                                    TriggerTarget::Control { control_id }
+                                                }
+                                            };
+                                            manager_map.lock().insert(hotkey.id(), target);
                                             hotkeys.push(hotkey);
                                         }
                                         Err(error) => warnings.push(format!(
@@ -259,6 +284,66 @@ fn parse_hotkey(trigger: &str) -> Result<(Modifiers, Code), String> {
     };
 
     Ok((modifiers, code))
+}
+
+fn run_control(app: &AppHandle, control_id: &str, runtime: &Runtime) {
+    let binding = {
+        let state = app.state::<AppState>();
+        let loaded = state.loaded.lock();
+        let layers = &loaded.applied.layers;
+        if layers.is_empty() {
+            return;
+        }
+        let index = state
+            .active_layer
+            .load(Ordering::SeqCst)
+            .min(layers.len() - 1);
+        let Some(layer) = layers.get(index) else {
+            return;
+        };
+        let Some(control) = layer
+            .controls
+            .iter()
+            .find(|control| control.id == control_id)
+        else {
+            return;
+        };
+        control.binding.clone()
+    };
+
+    match binding {
+        Binding::Native { action } => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(error) = execute_native_action(&action) {
+                    let _ = app.emit("script-error", format!("Действие не выполнено: {error}"));
+                }
+            });
+        }
+        Binding::Script { script_id, .. } => run_script(app, &script_id, runtime),
+        Binding::LayerSwitch { action } => {
+            let target = {
+                let state = app.state::<AppState>();
+                let loaded = state.loaded.lock();
+                let layers = &loaded.applied.layers;
+                let current = state.active_layer.load(Ordering::SeqCst);
+                resolve_layer_switch(current, layers, &action)
+            };
+            match target {
+                Some(index) => {
+                    if let Err(error) = layers::activate(app, index) {
+                        let _ = app.emit(
+                            "script-error",
+                            format!("Не удалось переключить слой: {error}"),
+                        );
+                    }
+                }
+                None => {
+                    let _ = app.emit("script-error", "Слой для переключения не найден".to_string());
+                }
+            }
+        }
+    }
 }
 
 fn run_script(app: &AppHandle, script_id: &str, runtime: &Runtime) {

@@ -91,11 +91,12 @@ export function renderSettingsScreen() {
       <aside class="settings-about">
         <div class="about-mark">◆</div>
         <h2>MacroPad Studio</h2>
-        <span class="about-version">версия 0.1.0</span>
+        <span class="about-version">версия 0.2.0</span>
         <div class="about-rows">
           <div><span>Устройство</span><strong>1189:8840</strong></div>
           <div><span>Модель</span><strong>6 кнопок · 1 энкодер</strong></div>
-          <div><span>Слоёв</span><strong>1</strong></div>
+          <div><span>Аппаратных слоёв</span><strong>1</strong></div>
+          <div><span>Виртуальных слоёв</span><strong>до 3</strong></div>
           <div><span>Хранение</span><strong>%APPDATA%\\MacroPadStudio</strong></div>
         </div>
         <p class="about-note">Все настройки и сценарии хранятся локально. Телеметрии нет.</p>

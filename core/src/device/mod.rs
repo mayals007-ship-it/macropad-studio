@@ -1,8 +1,9 @@
-use crate::config::{Binding, Config, NativeAction};
+use crate::config::{Binding, Config, LedConfig, NativeAction};
 use crate::protocol::{
     encode_binding, encode_led, finish_binding, identify_packet, key_id, parse_identify, parse_record,
     read_layer_packet, DeviceLayout, Packet, ProtocolError, ReadKind, ReadRecord,
 };
+use crate::trigger::control_trigger;
 use crate::usb::{write_all_checked, DeviceWriter, UsbError};
 use serde::Serialize;
 
@@ -24,14 +25,37 @@ pub struct ReadLayer {
     pub records: Vec<ReadRecord>,
 }
 
-pub fn build_packets(config: &Config) -> Result<Vec<Packet>, ProtocolError> {
-    let mut packets = Vec::new();
+struct HardwareLayer {
+    number: u8,
+    controls: Vec<(String, NativeAction)>,
+    led: LedConfig,
+}
 
-    for (index, layer) in config.layers.iter().enumerate() {
-        let layer_number = (index + 1) as u8;
-
+/// What is actually written to the device. For virtual layers the hardware
+/// keeps one layer of nine fixed trigger hotkeys; the agent maps each trigger
+/// to the binding of the active virtual layer.
+fn hardware_layers(config: &Config) -> Result<Vec<HardwareLayer>, ProtocolError> {
+    if config.uses_virtual_layers() {
+        let layer = config.layers.first().ok_or_else(|| {
+            ProtocolError::Invalid("в конфигурации нет слоёв".into())
+        })?;
+        let mut controls = Vec::with_capacity(layer.controls.len());
         for control in &layer.controls {
-            let id = key_id(&control.id)?;
+            let trigger = control_trigger(&control.id)
+                .ok_or_else(|| ProtocolError::UnknownControl(control.id.clone()))?;
+            controls.push((control.id.clone(), trigger_action(&trigger)?));
+        }
+        return Ok(vec![HardwareLayer {
+            number: 1,
+            controls,
+            led: layer.led.clone(),
+        }]);
+    }
+
+    let mut layers = Vec::with_capacity(config.layers.len());
+    for (index, layer) in config.layers.iter().enumerate() {
+        let mut controls = Vec::with_capacity(layer.controls.len());
+        for control in &layer.controls {
             let action = match &control.binding {
                 Binding::Native { action } => action.clone(),
                 Binding::Script { trigger, .. } => {
@@ -42,13 +66,34 @@ pub fn build_packets(config: &Config) -> Result<Vec<Packet>, ProtocolError> {
                     })?;
                     trigger_action(trigger)?
                 }
+                Binding::LayerSwitch { .. } => {
+                    return Err(ProtocolError::Invalid(
+                        "переключение слоёв работает только при 2–3 слоях".into(),
+                    ))
+                }
             };
+            controls.push((control.id.clone(), action));
+        }
+        layers.push(HardwareLayer {
+            number: (index + 1) as u8,
+            controls,
+            led: layer.led.clone(),
+        });
+    }
+    Ok(layers)
+}
 
-            packets.extend(encode_binding(id, layer_number, &action)?);
+pub fn build_packets(config: &Config) -> Result<Vec<Packet>, ProtocolError> {
+    let mut packets = Vec::new();
+
+    for layer in hardware_layers(config)? {
+        for (control_id, action) in &layer.controls {
+            let id = key_id(control_id)?;
+            packets.extend(encode_binding(id, layer.number, action)?);
             packets.extend(finish_binding());
         }
 
-        packets.extend(encode_led(layer_number, &layer.led)?);
+        packets.extend(encode_led(layer.number, &layer.led)?);
     }
 
     Ok(packets)
@@ -58,12 +103,11 @@ pub fn write_config(
     writer: &mut dyn DeviceWriter,
     config: &Config,
 ) -> Result<WriteStats, UsbError> {
-    let packets = build_packets(config)?;
-    let bindings = config
-        .layers
+    let bindings = hardware_layers(config)?
         .iter()
         .map(|layer| layer.controls.len())
         .sum();
+    let packets = build_packets(config)?;
     let packet_count = packets.len();
     write_all_checked(writer, &packets)?;
     Ok(WriteStats {
@@ -146,28 +190,23 @@ pub fn parse_snapshot(packets: &[Packet], keys: u8, knobs: u8) -> Option<DeviceS
 }
 
 pub fn verify_snapshot(config: &Config, snapshot: &DeviceSnapshot) -> bool {
-    for (layer_index, layer) in config.layers.iter().enumerate() {
-        let Some(read_layer) = snapshot.layers.get(layer_index) else {
+    let Ok(layers) = hardware_layers(config) else {
+        return false;
+    };
+    for layer in layers {
+        let Some(read_layer) = snapshot
+            .layers
+            .iter()
+            .find(|read_layer| read_layer.index == layer.number)
+        else {
             return false;
         };
 
-        for control in &layer.controls {
-            let Ok(slot) = key_id(&control.id) else {
+        for (control_id, action) in &layer.controls {
+            let Ok(slot) = key_id(control_id) else {
                 return false;
             };
-            let action = match &control.binding {
-                Binding::Native { action } => action.clone(),
-                Binding::Script { trigger, .. } => {
-                    let Some(trigger) = trigger.as_deref() else {
-                        return false;
-                    };
-                    let Ok(action) = trigger_action(trigger) else {
-                        return false;
-                    };
-                    action
-                }
-            };
-            let Ok(packets) = encode_binding(slot, (layer_index + 1) as u8, &action) else {
+            let Ok(packets) = encode_binding(slot, layer.number, action) else {
                 return false;
             };
             let Some(expected) = packets.first() else {

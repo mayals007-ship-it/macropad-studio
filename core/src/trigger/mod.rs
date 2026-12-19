@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use thiserror::Error;
 
-use crate::config::{Binding, Config};
+use crate::config::{Binding, Config, LayerConfig};
 use crate::protocol::{modifier_bits, parse_key};
 
 pub const TRIGGER_PREFIXES: [&str; 4] = [
@@ -15,6 +15,23 @@ pub const TRIGGER_PREFIXES: [&str; 4] = [
 pub const TRIGGER_KEYS: [&str; 12] = [
     "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24",
 ];
+
+/// Physical controls in the stable order used for virtual-layer triggers.
+pub const VIRTUAL_CONTROLS: [&str; 9] = [
+    "btn-1", "btn-2", "btn-3", "btn-4", "btn-5", "btn-6", "knob-ccw", "knob-press", "knob-cw",
+];
+
+/// Each physical control gets its own fixed trigger in virtual-layer mode,
+/// independent of the active layer. The first prefix / first nine keys of the
+/// pool are reserved for that, so every button press reaches the agent.
+pub fn control_trigger(control_id: &str) -> Option<String> {
+    let index = VIRTUAL_CONTROLS.iter().position(|id| *id == control_id)?;
+    Some(format!("{}-{}", TRIGGER_PREFIXES[0], TRIGGER_KEYS[index]))
+}
+
+pub fn is_rotation_control(control_id: &str) -> bool {
+    control_id.starts_with("knob-ccw") || control_id.starts_with("knob-cw")
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TriggerError {
@@ -39,6 +56,12 @@ pub fn trigger_pool() -> Vec<String> {
 }
 
 pub fn allocate_triggers(config: &mut Config) -> Result<(), TriggerError> {
+    // Virtual layers route every control through fixed control triggers, so
+    // per-binding triggers are neither needed nor unique across layers.
+    if config.uses_virtual_layers() {
+        return Ok(());
+    }
+
     let pool = trigger_pool();
     let available: HashSet<&str> = pool.iter().map(String::as_str).collect();
     let mut used = HashSet::new();
@@ -104,6 +127,56 @@ pub fn trigger_bindings_with_control(config: &Config) -> Vec<(String, String, St
         }
     }
     bindings
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentTarget {
+    Script { script_id: String },
+    Control { control_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentBinding {
+    pub trigger: String,
+    pub target: AgentTarget,
+    pub is_rotation: bool,
+}
+
+/// Hotkeys the agent must register for the current config.
+pub fn agent_bindings(config: &Config) -> Vec<AgentBinding> {
+    if config.uses_virtual_layers() {
+        return VIRTUAL_CONTROLS
+            .iter()
+            .filter_map(|control_id| {
+                let trigger = control_trigger(control_id)?;
+                Some(AgentBinding {
+                    trigger,
+                    target: AgentTarget::Control {
+                        control_id: (*control_id).to_string(),
+                    },
+                    is_rotation: is_rotation_control(control_id),
+                })
+            })
+            .collect();
+    }
+
+    trigger_bindings_with_control(config)
+        .into_iter()
+        .map(|(trigger, script_id, control_id)| AgentBinding {
+            trigger,
+            target: AgentTarget::Script { script_id },
+            is_rotation: is_rotation_control(&control_id),
+        })
+        .collect()
+}
+
+/// Resolve a layer-switch action against the applied layer list.
+pub fn resolve_layer_switch(
+    current: usize,
+    layers: &[LayerConfig],
+    action: &crate::config::LayerSwitchAction,
+) -> Option<usize> {
+    action.target_index(current, layers)
 }
 
 pub fn should_throttle(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {

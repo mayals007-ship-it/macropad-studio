@@ -13,6 +13,14 @@ pub struct Config {
     pub settings: Settings,
 }
 
+impl Config {
+    /// More than one layer on the 6-1 model means virtual layers handled by
+    /// the agent: the hardware only stores a trigger per control.
+    pub fn uses_virtual_layers(&self) -> bool {
+        self.layers.len() > 1
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceConfig {
@@ -51,6 +59,34 @@ pub enum Binding {
         #[serde(default)]
         trigger: Option<String>,
     },
+    LayerSwitch {
+        action: LayerSwitchAction,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum LayerSwitchAction {
+    Next,
+    Prev,
+    Set { layer_id: String },
+}
+
+impl LayerSwitchAction {
+    pub fn target_index(&self, current: usize, layers: &[LayerConfig]) -> Option<usize> {
+        let count = layers.len();
+        if count == 0 {
+            return None;
+        }
+        let current = current.min(count - 1);
+        Some(match self {
+            LayerSwitchAction::Next => (current + 1) % count,
+            LayerSwitchAction::Prev => (current + count - 1) % count,
+            LayerSwitchAction::Set { layer_id } => {
+                layers.iter().position(|layer| &layer.id == layer_id)?
+            }
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

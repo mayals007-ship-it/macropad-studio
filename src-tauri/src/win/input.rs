@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use macropad_core::config::MouseAction;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
@@ -332,7 +333,10 @@ pub fn type_text(text: &str, interval_ms: u64) -> Result<(), String> {
 pub fn mouse_click(button: &str, double: bool) -> Result<(), String> {
     let _guard = lock_input();
     ensure_input_open()?;
+    mouse_click_locked(button, double)
+}
 
+fn mouse_click_locked(button: &str, double: bool) -> Result<(), String> {
     let (down, up) = match button {
         "left" => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
         "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
@@ -371,18 +375,64 @@ pub fn mouse_click(button: &str, double: bool) -> Result<(), String> {
 pub fn mouse_move(dx: i32, dy: i32) -> Result<(), String> {
     let _guard = lock_input();
     ensure_input_open()?;
+    mouse_move_locked(dx, dy)
+}
+
+fn mouse_move_locked(dx: i32, dy: i32) -> Result<(), String> {
     send_inputs(&[mouse_input(MOUSEEVENTF_MOVE, dx, dy, 0)])
 }
 
 pub fn mouse_scroll(delta: i32) -> Result<(), String> {
     let _guard = lock_input();
     ensure_input_open()?;
+    mouse_scroll_locked(delta)
+}
+
+fn mouse_scroll_locked(delta: i32) -> Result<(), String> {
     send_inputs(&[mouse_input(
         MOUSEEVENTF_WHEEL,
         0,
         0,
         delta.saturating_mul(120) as u32,
     )])
+}
+
+/// Execute a native mouse action from a virtual layer, holding its modifiers
+/// for the duration of the click / scroll / move and releasing them reliably.
+pub fn mouse_action(action: &MouseAction) -> Result<(), String> {
+    let _guard = lock_input();
+    ensure_input_open()?;
+    match action {
+        MouseAction::Click {
+            button,
+            double,
+            modifiers,
+        } => with_modifiers(modifiers, || mouse_click_locked(button, *double)),
+        MouseAction::Wheel { delta, modifiers } => {
+            with_modifiers(modifiers, || mouse_scroll_locked(*delta as i32))
+        }
+        MouseAction::Move { dx, dy, modifiers } => {
+            with_modifiers(modifiers, || mouse_move_locked(*dx as i32, *dy as i32))
+        }
+    }
+}
+
+fn with_modifiers<F>(modifiers: &[String], action: F) -> Result<(), String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    let vks = modifiers
+        .iter()
+        .map(|modifier| modifier_vk(modifier))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut sink = WindowsKeySink;
+    let mut keys = PressedKeys::new(&mut sink);
+    for vk in &vks {
+        keys.press(*vk)?;
+    }
+    let action_result = action();
+    let release_result = keys.release_all();
+    action_result.and(release_result)
 }
 
 pub fn media_key(name: &str) -> Result<(), String> {

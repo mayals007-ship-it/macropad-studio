@@ -1,5 +1,5 @@
 import { invoke } from "../api.js";
-import { comboLabel, esc } from "../format.js";
+import { comboLabel, controlTrigger, esc } from "../format.js";
 import { keyOptionsHtml, modifierButtons } from "../keylist.js";
 import { flushSave, scheduleSave } from "../persistence.js";
 import { currentScript, state, update } from "../state.js";
@@ -343,10 +343,15 @@ function renderAddStep() {
 
 function scriptBindings(script) {
   const bindings = [];
+  const virtual = (state.draft.layers?.length ?? 0) > 1;
   for (const layer of state.draft.layers ?? []) {
     for (const control of layer.controls ?? []) {
       if (control.kind === "script" && control.scriptId === script.id) {
-        bindings.push({ layer: layer.name, id: control.id, trigger: control.trigger });
+        bindings.push({
+          layer: layer.name,
+          id: control.id,
+          trigger: virtual ? controlTrigger(control.id) : control.trigger,
+        });
       }
     }
   }

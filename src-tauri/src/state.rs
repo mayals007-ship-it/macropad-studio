@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicUsize;
+
 use anyhow::{anyhow, Result};
 use parking_lot::Mutex;
 
@@ -12,6 +14,7 @@ pub struct AppState {
     pub loaded: Mutex<LoadedConfig>,
     pub device: Mutex<DeviceStatusDto>,
     pub agent: Mutex<Option<HotkeyAgent>>,
+    pub active_layer: AtomicUsize,
     pub readback: Mutex<Option<SnapshotDto>>,
     pub backup_path: Mutex<Option<String>>,
     pub warnings: Mutex<Vec<String>>,
@@ -31,6 +34,7 @@ impl AppState {
             loaded: Mutex::new(loaded),
             device: Mutex::new(device),
             agent: Mutex::new(None),
+            active_layer: AtomicUsize::new(0),
             readback: Mutex::new(None),
             backup_path: Mutex::new(None),
             warnings: Mutex::new(warnings),

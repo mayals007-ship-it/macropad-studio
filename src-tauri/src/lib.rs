@@ -78,6 +78,7 @@ pub fn run() {
             commands::test_script,
             commands::set_autostart,
             commands::get_autostart,
+            commands::set_active_layer,
             commands::set_agent_paused,
             commands::stop_scripts,
         ])

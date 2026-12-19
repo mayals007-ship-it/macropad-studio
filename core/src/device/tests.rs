@@ -118,3 +118,90 @@ fn verification_compares_written_content_not_just_slots() {
     snapshot.layers[0].records[0].raw[12] ^= 0xff;
     assert!(!verify_snapshot(&config, &snapshot));
 }
+
+fn virtual_config() -> Config {
+    let mut config = default_config();
+    let mut second = config.layers[0].clone();
+    second.id = "layer-2".into();
+    second.name = "Слой 2".into();
+    second.controls[0].binding = Binding::Native {
+        action: crate::config::NativeAction::Key {
+            key: "v".into(),
+            modifiers: vec!["ctrl".into()],
+        },
+    };
+    config.layers.push(second);
+    config
+}
+
+#[test]
+fn virtual_layers_write_only_fixed_control_triggers_to_hardware_layer_one() {
+    let packets = build_packets(&virtual_config()).unwrap();
+    // 9 физических привязок × 4 пакета + LED слоя 1 (2 пакета) = 38.
+    assert_eq!(packets.len(), 38);
+
+    // btn-1 (slot 1) -> rctrl-ralt-rshift-f13 on hardware layer 1.
+    assert!(packets.iter().any(|packet| {
+        packet[1] == 0xfe
+            && packet[2] == 1
+            && packet[3] == 1
+            && packet[11] == 0x70
+            && packet[12] == 0x68
+    }));
+    // knob-cw (slot 18) -> f21.
+    assert!(packets.iter().any(|packet| {
+        packet[1] == 0xfe
+            && packet[2] == 18
+            && packet[3] == 1
+            && packet[11] == 0x70
+            && packet[12] == 0x70
+    }));
+    // Virtual layer 2 is not written as a second hardware layer.
+    assert!(!packets
+        .iter()
+        .any(|packet| packet[1] == 0xfe && packet[3] == 2));
+}
+
+#[test]
+fn virtual_layers_verify_against_control_triggers() {
+    let config = virtual_config();
+    let mut records = Vec::new();
+    let keys = [
+        (1u8, 0x68u8),
+        (2, 0x69),
+        (3, 0x6a),
+        (4, 0x6b),
+        (5, 0x6c),
+        (6, 0x6d),
+        (16, 0x6e),
+        (17, 0x6f),
+        (18, 0x70),
+    ];
+    for (slot, key_code) in keys {
+        let mut raw = [0u8; 64];
+        raw[0] = 0x03;
+        raw[1] = 0xfa;
+        raw[2] = slot;
+        raw[3] = 1;
+        raw[4] = 0x01;
+        raw[10] = 0x01;
+        raw[11] = 0x70;
+        raw[12] = key_code;
+        records.push(ReadRecord {
+            slot,
+            layer: 1,
+            kind: ReadKind::Unknown(1),
+            raw: raw.to_vec(),
+        });
+    }
+    let mut snapshot = DeviceSnapshot {
+        layout: DeviceLayout { keys: 6, knobs: 1 },
+        layers: vec![ReadLayer {
+            index: 1,
+            records,
+        }],
+    };
+    assert!(verify_snapshot(&config, &snapshot));
+    snapshot.layers[0].records[0].raw[12] ^= 0xff;
+    assert!(!verify_snapshot(&config, &snapshot));
+}

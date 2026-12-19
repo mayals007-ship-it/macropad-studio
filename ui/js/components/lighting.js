@@ -56,6 +56,19 @@ export function renderLightingScreen() {
 
   const led = ledOf(layer);
   const whiteAllowed = led.mode === "backlight";
+  const layers = state.draft?.layers ?? [];
+  const tabs =
+    layers.length > 1
+      ? layers
+          .map(
+            (item, index) => `
+              <button class="layer-chip${index === state.layer ? " is-active" : ""}" type="button" data-layer="${index}">
+                ${esc(item.name || `Слой ${index + 1}`)}
+              </button>
+            `,
+          )
+          .join("")
+      : `<span class="layer-chip is-active">${esc(layer.name)}</span>`;
 
   return `
     <section class="screen-head">
@@ -64,7 +77,7 @@ export function renderLightingScreen() {
         <h1>Подсветка</h1>
         <p>Режим и цвет, которые понимает прошивка.</p>
       </div>
-      <div class="layer-tabs"><span class="layer-chip is-active">${esc(layer.name)}</span></div>
+      <div class="layer-tabs">${tabs}</div>
     </section>
 
     <div class="lighting-layout">
@@ -118,6 +131,7 @@ export function renderLightingScreen() {
 
         <div class="lighting-note">
           Прошивка задаёт цвет на всё устройство. Индивидуальный цвет каждой клавиши это железо не поддерживает.
+          ${layers.length > 1 ? "У каждого виртуального слоя свой цвет: он применяется при переключении слоя." : ""}
         </div>
 
         <div class="lighting-actions">
@@ -158,6 +172,10 @@ async function testLed() {
 }
 
 export function attachLighting(root) {
+  root.querySelectorAll("[data-layer]").forEach((element) => {
+    element.addEventListener("click", () => update({ layer: Number(element.dataset.layer) }));
+  });
+
   root.querySelectorAll("[data-mode]").forEach((button) => {
     button.addEventListener("click", () => setLed({ mode: button.dataset.mode }));
   });

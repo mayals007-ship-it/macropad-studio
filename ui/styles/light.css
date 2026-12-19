@@ -414,3 +414,20 @@
 [data-theme="light"] .about-mark {
   color: #04141a;
 }
+
+[data-theme="light"] .layer-name-input {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: var(--border-soft);
+  color: var(--text);
+}
+
+[data-theme="light"] .layer-active-badge {
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+[data-theme="light"] .layer-note {
+  border-color: rgba(8, 145, 178, 0.18);
+  background: rgba(8, 145, 178, 0.06);
+}
