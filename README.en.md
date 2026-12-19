@@ -16,7 +16,7 @@ A modern Windows desktop app for the **`1189:8840`** macropad — 6 keys + 1 enc
 - **Virtual layers:** up to 3 action sets on one macropad. Switch layers from the app or with any key/encoder assigned the Layer action; each layer can have its own LED color.
 - **No background HID polling:** the main keyboard is untouched until you explicitly press Check, Read, or Write.
 - Reads the current configuration, backs it up before writing, and verifies the written content afterwards.
-- Dark and light themes, a custom window title bar, tray, autostart, and single-instance behavior.
+- Dark and soft-neumorphic light themes, a custom window title bar, tray, autostart, and single-instance behavior.
 - Local JSON profiles. No telemetry.
 
 ## Supported device

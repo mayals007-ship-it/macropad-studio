@@ -313,6 +313,10 @@ button, input, select {
   font-size: 15px;
 }
 
+.nav-icon-svg {
+  display: none;
+}
+
 .main {
   display: flex;
   flex-direction: column;

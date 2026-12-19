@@ -197,7 +197,7 @@ async function testLed() {
 function diagnostics() {
   const device = state.device;
   return [
-    `MacroPad Studio 0.2.0`,
+    `MacroPad Studio 0.3.0`,
     `device: ${device?.vendorId}:${device?.productId}`,
     `connected: ${device?.connected}`,
     `transport: ${device?.transport}`,

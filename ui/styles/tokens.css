@@ -24,19 +24,22 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eef3f9;
-  --surface: #f8fafc;
-  --card: #ffffff;
-  --card-2: #f1f5f9;
-  --border: #cbd5e1;
-  --border-soft: rgba(15, 23, 42, 0.11);
-  --text: #0f172a;
-  --muted: #5b6b82;
-  --accent: #0891b2;
-  --accent-2: #4f46e5;
-  --success: #059669;
-  --danger: #dc2626;
+  --bg: #dfe5ee;
+  --surface: #e8edf4;
+  --card: #e8edf4;
+  --card-2: #dce3ed;
+  --border: rgba(118, 137, 162, 0.34);
+  --border-soft: rgba(255, 255, 255, 0.62);
+  --text: #0c1524;
+  --muted: #566981;
+  --accent: #1478ff;
+  --accent-2: #0b4dff;
+  --success: #0e9f7a;
+  --danger: #dc3c3c;
   --warning: #b45309;
-  --shadow-soft: 0 18px 50px rgba(15, 23, 42, 0.12);
-  --shadow-key: 0 6px 0 #b6c2d1, 0 10px 22px rgba(15, 23, 42, 0.16);
+  --radius-sm: 14px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --shadow-soft: 16px 16px 36px rgba(157, 172, 194, 0.5), -12px -12px 28px rgba(255, 255, 255, 0.86);
+  --shadow-key: 0 8px 0 #bcc7d6, 0 14px 22px rgba(108, 128, 156, 0.28);
 }

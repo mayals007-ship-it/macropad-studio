@@ -91,7 +91,7 @@ export function renderSettingsScreen() {
       <aside class="settings-about">
         <div class="about-mark">◆</div>
         <h2>MacroPad Studio</h2>
-        <span class="about-version">версия 0.2.0</span>
+        <span class="about-version">версия 0.3.0</span>
         <div class="about-rows">
           <div><span>Устройство</span><strong>1189:8840</strong></div>
           <div><span>Модель</span><strong>6 кнопок · 1 энкодер</strong></div>
