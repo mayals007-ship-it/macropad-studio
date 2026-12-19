@@ -309,9 +309,7 @@ fn led_code(mode: &str, color: &str) -> Result<u8, ProtocolError> {
     let mode = mode.to_ascii_lowercase();
     let color = color.to_ascii_lowercase();
 
-    let (mode_bits, color_bits) = if mode == "white" {
-        (5, 0)
-    } else if mode == "backlight" && color == "white" {
+    let (mode_bits, color_bits) = if mode == "white" || (mode == "backlight" && color == "white") {
         (5, 0)
     } else {
         let mode_bits = match mode.as_str() {

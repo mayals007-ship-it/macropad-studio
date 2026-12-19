@@ -80,6 +80,8 @@ pub fn run() {
                 if app.state::<AppState>().close_to_tray() {
                     api.prevent_close();
                     let _ = window.hide();
+                } else {
+                    agent::tray::prepare_exit(app);
                 }
             }
         })

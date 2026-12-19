@@ -43,7 +43,7 @@ impl Runtime {
 
 enum AgentCommand {
     Reload {
-        config: Config,
+        config: Box<Config>,
         reply: Sender<Vec<String>>,
     },
     #[allow(dead_code)]
@@ -207,7 +207,7 @@ impl HotkeyAgent {
         if self
             .tx
             .send(AgentCommand::Reload {
-                config: config.clone(),
+                config: Box::new(config.clone()),
                 reply,
             })
             .is_err()

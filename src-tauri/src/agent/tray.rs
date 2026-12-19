@@ -1,8 +1,25 @@
+use std::time::Duration;
+
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
+
+/// Stop scripts, refuse new input injection, and wait for an in-flight chord
+/// to finish before the process exits.
+pub fn prepare_exit(app: &AppHandle) {
+    crate::win::input::begin_shutdown();
+    let state = app.state::<AppState>();
+    {
+        let guard = state.agent.lock();
+        if let Some(agent) = guard.as_ref() {
+            agent.set_paused(true);
+            agent.stop_all();
+        }
+    }
+    crate::win::input::wait_idle(Duration::from_millis(400));
+}
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
@@ -32,7 +49,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                     agent.stop_all();
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                prepare_exit(app);
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
